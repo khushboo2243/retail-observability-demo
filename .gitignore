@@ -1,0 +1,23 @@
+# Secrets and private settings: never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local database files created when the app runs
+*.db
+*.db-shm
+*.db-wal
+
+# Files Python creates automatically
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# macOS and editor files
+.DS_Store
+.vscode/
+.idea/

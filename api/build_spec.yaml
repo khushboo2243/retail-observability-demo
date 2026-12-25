@@ -1,0 +1,60 @@
+version: 0.1
+component: build
+timeoutInSeconds: 1800
+shell: bash
+
+env:
+  variables:
+    OCIR_REGION: "iad.ocir.io"
+    TENANCY_NS: "<your-tenancy-namespace>"
+    OCI_USERNAME: "<your-oci-username>"
+    REPO_NAME: "retail-api"                              # OCIR repo name for the api image
+  vaultVariables:
+    OCIR_AUTH_TOKEN: "<your-vault-secret-ocid>"
+
+steps:
+  - type: Command
+    name: 00 Preflight
+    command: |
+      set -euo pipefail
+      SHORT="${OCI_PRIMARY_SOURCE_COMMIT:-local}"; SHORT="${SHORT:0:12}"
+      TS="$(date +%Y%m%d%H%M%S)"
+      IMAGE_TAG="${SHORT}-${TS}"
+      echo "export IMAGE_TAG=${IMAGE_TAG}" > .build_env
+      echo "Building: ${OCIR_REGION}/${TENANCY_NS}/${REPO_NAME}:${IMAGE_TAG}"
+      test -n "${OCIR_AUTH_TOKEN:-}" || { echo "FATAL: missing OCIR_AUTH_TOKEN"; exit 9; }
+
+  - type: Command
+    name: 01 Login to OCIR
+    command: |
+      set -euo pipefail
+      for U in "${TENANCY_NS}/${OCI_USERNAME}" "${TENANCY_NS}/oracleidentitycloudservice/${OCI_USERNAME}"; do
+        echo -n "${OCIR_AUTH_TOKEN}" | docker login "${OCIR_REGION}" -u "${U}" --password-stdin && { echo "Logged in as ${U}"; exit 0; }
+      done
+      echo "FATAL: docker login failed (check user type & token)" >&2; exit 12
+
+  - type: Command
+    name: 02 Build
+    command: |
+      set -euo pipefail
+      . ./.build_env
+      docker build -t "${OCIR_REGION}/${TENANCY_NS}/${REPO_NAME}:${IMAGE_TAG}" .
+
+  - type: Command
+    name: 03 Push
+    command: |
+      set -euo pipefail
+      . ./.build_env
+      docker push "${OCIR_REGION}/${TENANCY_NS}/${REPO_NAME}:${IMAGE_TAG}"
+
+  - type: Command
+    name: 04 Emit artifact
+    command: |
+      set -euo pipefail
+      . ./.build_env
+      echo "image_api=${OCIR_REGION}/${TENANCY_NS}/${REPO_NAME}:${IMAGE_TAG}" > image_api.txt
+
+outputArtifacts:
+  - name: image-api
+    type: BINARY
+    location: image_api.txt

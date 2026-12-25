@@ -1,0 +1,97 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: demo-obs
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: web
+          image: ${IMAGE_WEB}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SERVICE_VERSION
+              value: ${IMAGE_TAG_OR_BUILD_ID}   # set by your DevOps param
+
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+
+            # App wiring
+            - name: API_BASE
+              value: http://api.demo-obs.svc.cluster.local:8080
+
+            # Identity
+            - name: OTEL_SERVICE_NAME
+              value: retail-web
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.namespace=retail-obs,service.version=${IMAGE_TAG_OR_BUILD_ID},deployment.environment=retail-obs-demo,demo.name=retail-obs-2026
+
+            # Tracing knobs
+            - name: OTEL_TRACES_SAMPLER
+              value: always_on
+            - name: OTEL_PROPAGATORS
+              value: tracecontext,baggage
+            - name: OTEL_PYTHON_LOG_CORRELATION
+              value: "true"
+
+            # Exporter → Collector (HTTP/protobuf)
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: http/protobuf
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: http://otel-collector.demo-obs.svc.cluster.local:4318/v1/traces
+
+            # Header capture (optional)
+            - name: OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_SERVER_REQUEST
+              value: user-agent,x-forwarded-for,x-request-id
+            - name: OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_SERVER_RESPONSE
+              value: content-type
+            - name: OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_REQUEST
+              value: x-request-id
+            - name: OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_RESPONSE
+              value: content-type
+
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+
+      imagePullSecrets:
+        - name: ocir-secret
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: demo-obs
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 80
+      targetPort: 8080
+  type: LoadBalancer

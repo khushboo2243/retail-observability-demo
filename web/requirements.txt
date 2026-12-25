@@ -1,0 +1,16 @@
+flask==3.0.3
+gunicorn==22.0.0
+
+# OpenTelemetry — consistent axis with API
+opentelemetry-api==1.28.0
+opentelemetry-sdk==1.28.0
+opentelemetry-exporter-otlp==1.28.0
+
+# Auto-instrumentation + instrumentors
+opentelemetry-distro==0.49b0
+opentelemetry-instrumentation==0.49b0
+opentelemetry-instrumentation-flask==0.49b0
+opentelemetry-instrumentation-requests==0.49b0
+opentelemetry-instrumentation-logging==0.49b0
+opentelemetry.instrumentation.sqlite3==0.49b0
+requests==2.32.3

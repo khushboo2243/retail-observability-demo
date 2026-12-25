@@ -1,0 +1,126 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: demo-obs
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+      - name: api
+        image: ${IMAGE_API}          # <-- matches your pipeline param
+        ports:
+        - containerPort: 8080
+
+        resources:   # (same level as env/readinessProbe)
+          requests:
+            cpu: "50m"
+            memory: "128Mi"
+          limits:
+            cpu: "250m"
+            memory: "256Mi"
+  
+        env:
+        - name: SERVICE_VERSION
+          value: ${IMAGE_TAG_OR_BUILD_ID}
+
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+
+        # --- OSS regression toggle (deployment-induced) ---
+        - name: PAYMENT_REGRESSION_MODE
+          value: "sqlite_lock"          # v1 baseline; set to "lock_contention" for v2
+        - name: PAYMENT_REGRESSION_HOLD_MS
+          value: "1500"         # 1.5s lock hold on the "bad" pod
+        - name: PAYMENT_REGRESSION_RATE
+          value: "0.3"      # 100% of requests on the bad pod
+        - name: PAYMENT_REGRESSION_ALL_PODS
+          value: "1"
+
+        # --- OOS runtime-error toggle (UNIQUE constraint) ---
+        - name: PAYMENT_ID_MODE
+          value: "collide"          # uuid | collide
+        - name: PAYMENT_COLLISION_BUCKET_MS
+          value: "5000"             # requests in same bucket share the same tx_id. setting it to 100ms to test
+        
+        - name: POD_NAME
+          valueFrom:
+           fieldRef:
+            fieldPath: metadata.name
+
+        - name: OTEL_SERVICE_NAME
+          value: retail-api
+        - name: OTEL_RESOURCE_ATTRIBUTES
+          value: service.namespace=retail-obs,service.version=${IMAGE_TAG_OR_BUILD_ID},deployment.environment=retail-obs-demo,demo.name=retail-obs-2026
+
+        # Sampling + propagation
+        - name: OTEL_TRACES_SAMPLER
+          value: always_on
+        - name: OTEL_PROPAGATORS
+          value: tracecontext,baggage
+
+        # Log correlation
+        - name: OTEL_PYTHON_LOG_CORRELATION
+          value: "true"
+        # Hide healthz in traces
+        - name: OTEL_PYTHON_FLASK_EXCLUDED_URLS
+          value: /(healthz?|live|ready)/?
+        - name: OTEL_PYTHON_WSGI_EXCLUDED_URLS
+          value: /(healthz?|live|ready)/?
+
+        # Exporter -> APM via HTTP/Protobuf (only TRACES_ENDPOINT + HEADERS)
+        - name: OTEL_EXPORTER_OTLP_PROTOCOL
+          value: http/protobuf
+        - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+          value: http://otel-collector.demo-obs.svc.cluster.local:4318/v1/traces
+
+        
+        - name: OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_SERVER_REQUEST
+          value: user-agent,x-forwarded-for,x-request-id
+        - name: OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_SERVER_RESPONSE
+          value: content-type
+        - name: OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_REQUEST
+          value: x-request-id
+        - name: OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_CLIENT_RESPONSE
+          value: content-type
+        
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 10
+      imagePullSecrets:
+      - name: ocir-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: demo-obs
+spec:
+  selector:
+    app: api
+  ports:
+  - name: http
+    port: 80
+    targetPort: 8080
+  - name: http-8080   # lets web call :8080
+    port: 8080
+    targetPort: 8080
+  type: ClusterIP
