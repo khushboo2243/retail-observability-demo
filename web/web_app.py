@@ -243,6 +243,10 @@ function showResult(response, data) {
       : 'The order could not be cancelled and is still pending.'],
     order: ['The order wasn\u2019t created', 'No payment was taken.']
   }[data.step];
+  if (data.timed_out) {   // no answer, so we cannot know whether the charge went through
+    failed[0] = 'Payment timed out';
+    failed[1] += ' The payment may still have gone through.';
+  }
   setHeading(failed[0], failed[1], true);
   STEPS.forEach((name, i) => {
     if (i < failedAt) setStep(name, 'ok', 'Completed');
@@ -444,9 +448,17 @@ def checkout_execute():
                     _mark_failed(pay_r, s3, span_checkout)
                 if pay_r.status_code < 400:
                     payment, payment_text = _json_or_text(pay_r)
-            except requests.RequestException:
-                _cancel_order(order_id)
-                raise
+            except requests.RequestException as e:
+                timed_out = isinstance(e, requests.Timeout)
+                reason = "payment_timeout" if timed_out else f"network_error: {type(e).__name__}"
+                for span in (span_checkout, server_span):
+                    span.set_status(Status(StatusCode.ERROR, reason))
+                app.logger.error(f"stage failed: charge_payment {reason} order_id={order_id}")
+                cancelled = _cancel_order(order_id)
+                code = 504 if timed_out else 502
+                return annotate_response(make_response(jsonify(
+                    ok=False, step="payment", status=code, error=reason,
+                    order_id=order_id, cancelled=cancelled, timed_out=timed_out), code))
 
             if payment is None:
                 app.logger.warning(f"stage failed: charge_payment status={pay_r.status_code}")

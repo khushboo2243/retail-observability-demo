@@ -18,7 +18,7 @@ services:
       - otel-collector
 
   # Stock, payments and orders, stored in a SQLite file inside the container.
-  # The staged-failure switches are not set here, so they stay off.
+  # Staged failures are off here. To turn one on, see the files in failures/.
   api:
     build: ./api
     environment:

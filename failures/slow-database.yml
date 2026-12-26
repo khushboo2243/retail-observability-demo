@@ -1,0 +1,12 @@
+# Staged failure: something else locks the database, so the payment has to wait.
+# The order still succeeds, but slowly.
+# Start:  docker compose -f docker-compose.yml -f failures/slow-database.yml up --build
+# Look for in Jaeger: a long INSERT under payment.charge.
+
+services:
+  api:
+    environment:
+      PAYMENT_REGRESSION_MODE: sqlite_lock
+      PAYMENT_REGRESSION_RATE: "1"           # 1 = every payment, 0.3 = about 3 in 10
+      PAYMENT_REGRESSION_HOLD_MS: "1500"     # how long the lock is held, in milliseconds
+      PAYMENT_REGRESSION_ALL_PODS: "1"       # needed locally, where there are no pods

@@ -142,6 +142,18 @@ def jitter(ms=50): time.sleep(random.uniform(0, ms/1000.0))
 def _json(resp_obj, code=200):
     return annotate_response(make_response(jsonify(resp_obj), code))
 
+# --- Memory failure demo -----------------------------------------------------
+_memory_hog = bytearray()   # kept between requests, so the memory stays in use
+
+def _rss_mib() -> int:
+    """Memory this process is using right now, in MiB."""
+    return int(psutil.Process().memory_info().rss / (1024 * 1024))
+
+def _mem_pressure_allocate(target_mib: int):
+    """Use more memory in 1 MiB steps, until this process reaches target_mib."""
+    while _rss_mib() < target_mib:
+        _memory_hog.extend(b"\0" * (1024 * 1024))
+
 # --- Endpoints ---------------------------------------------------------------
 @app.get("/healthz")
 def health():
@@ -169,47 +181,46 @@ def inventory_check():
         # Anchor log: start
         #app.logger.info(f"inventory_check started sku={sku}")
 
-                # ---------------- HERO INCIDENT (safe) ----------------
-        mode = os.getenv("HERO_INCIDENT_MODE", "none").lower()
-        rate = float(os.getenv("HERO_INCIDENT_RATE", "0.0"))
-        inject_latency_ms = int(os.getenv("HERO_INCIDENT_LATENCY_MS", "0") or 0)
-        target_rss_mib = int(os.getenv("HERO_INCIDENT_TARGET_RSS_MIB", "0") or 0)
-        fail_http = int(os.getenv("HERO_INCIDENT_FAIL_HTTP", "503") or 503)
+        # Everything below is inside the try, so a staged failure is reported like a real one.
+        try:
+            # ---------------- HERO INCIDENT (safe) ----------------
+            mode = os.getenv("HERO_INCIDENT_MODE", "none").lower()
+            rate = float(os.getenv("HERO_INCIDENT_RATE", "0.0"))
+            inject_latency_ms = int(os.getenv("HERO_INCIDENT_LATENCY_MS", "0") or 0)
+            target_rss_mib = int(os.getenv("HERO_INCIDENT_TARGET_RSS_MIB", "0") or 0)
+            fail_http = int(os.getenv("HERO_INCIDENT_FAIL_HTTP", "503") or 503)
 
-        injected = False
-        if mode == "mem_pressure" and random.random() < rate:
-            injected = True
+            injected = False
+            if mode == "mem_pressure" and random.random() < rate:
+                injected = True
 
-            # Add span attributes so you can filter and screenshot in APM UI
-            span.set_attribute("demo.hero_incident", True)
-            span.set_attribute("demo.hero_mode", "mem_pressure")
-            span.set_attribute("demo.injected_latency_ms", inject_latency_ms)
-            span.set_attribute("demo.target_rss_mib", target_rss_mib)
-            span.set_attribute("demo.fail_http", fail_http)
+                # Add span attributes so you can filter and screenshot in APM UI
+                span.set_attribute("demo.hero_incident", True)
+                span.set_attribute("demo.hero_mode", "mem_pressure")
+                span.set_attribute("demo.injected_latency_ms", inject_latency_ms)
+                span.set_attribute("demo.target_rss_mib", target_rss_mib)
+                span.set_attribute("demo.fail_http", fail_http)
 
-            # Apply memory pressure up to target (below container limit!)
-            if target_rss_mib > 0:
-                rss_now = int(psutil.Process().memory_info().rss / (1024 * 1024))
-                if rss_now < target_rss_mib:
+                # Apply memory pressure up to target (below container limit!)
+                if target_rss_mib > 0:
                     _mem_pressure_allocate(target_rss_mib)
 
-            if inject_latency_ms > 0:
-                time.sleep(inject_latency_ms / 1000.0)
+                if inject_latency_ms > 0:
+                    time.sleep(inject_latency_ms / 1000.0)
 
-            rss_mib = int(psutil.Process().memory_info().rss / (1024 * 1024))
-            app.logger.warning(
-                f"inventory_check degraded hero=mem_pressure rss_mib={rss_mib} "
-                f"target_rss_mib={target_rss_mib} latency_ms={inject_latency_ms}"
-            )
-            # Raise an exception to make the Span "Red" and provide a stack trace
-            error_msg = f"Resource Exhaustion: RSS {rss_mib}MB exceeds safety threshold"
-            raise MemoryError(error_msg)
-            #return _json({"ok": False, "error": "hero_incident_mem_pressure", "rss_mib": rss_mib}, fail_http)
+                rss_mib = _rss_mib()
+                app.logger.warning(
+                    f"inventory_check degraded hero=mem_pressure rss_mib={rss_mib} "
+                    f"target_rss_mib={target_rss_mib} latency_ms={inject_latency_ms}"
+                )
+                # Raise an exception to make the Span "Red" and provide a stack trace
+                error_msg = f"Resource Exhaustion: RSS {rss_mib}MB exceeds safety threshold"
+                raise MemoryError(error_msg)
+                #return _json({"ok": False, "error": "hero_incident_mem_pressure", "rss_mib": rss_mib}, fail_http)
             
-        # ------------------------------------------------------
+            # ------------------------------------------------------
 
-        conn = get_conn()
-        try:
+            conn = get_conn()
             sql = "SELECT qty FROM inventory WHERE sku=?"
 
             #Using Sqlite3 instrumentation to get db spans
@@ -446,6 +457,13 @@ def payment_charge():
             f"payment_charge regression injected mode=sqlite_lock hold_ms={hold_ms} "
             f"pod={os.getenv('POD_NAME')} version={os.getenv('SERVICE_VERSION')}"
             )
+
+        # Staged failure: answer so late that the caller stops waiting.
+        # The charge below is still saved, so the customer may have paid for a cancelled order.
+        delay_ms = int(os.getenv("PAYMENT_DELAY_MS", "0") or 0)
+        if delay_ms > 0:
+            app.logger.warning(f"payment_charge delayed delay_ms={delay_ms}")
+            time.sleep(delay_ms / 1000.0)
 
         # Use a slightly larger SQLite timeout so the request waits instead of failing.
         conn = sqlite3.connect(DB_PATH, timeout=3.0, check_same_thread=False)

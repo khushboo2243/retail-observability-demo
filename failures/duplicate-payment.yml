@@ -1,0 +1,11 @@
+# Staged failure: payment IDs repeat, and the database refuses the second one.
+# The first order succeeds. Place another within a minute: its payment fails,
+# the order is cancelled and the stock goes back.
+# Start:  docker compose -f docker-compose.yml -f failures/duplicate-payment.yml up --build
+# Look for in Jaeger: a red INSERT under payment.charge, then web.stage.cancel.
+
+services:
+  api:
+    environment:
+      PAYMENT_ID_MODE: collide
+      PAYMENT_COLLISION_BUCKET_MS: "60000"   # payments in the same minute share an ID

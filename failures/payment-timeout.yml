@@ -1,0 +1,10 @@
+# Staged failure: the payment takes 7 seconds, but the web app stops waiting after 5.
+# The order is cancelled, yet the payment is still saved a moment later.
+# Start:  docker compose -f docker-compose.yml -f failures/payment-timeout.yml up --build
+# Look for in Jaeger: a red web.stage.payment, then web.stage.cancel, while
+# payment.charge keeps running and does its INSERT after the cancel.
+
+services:
+  api:
+    environment:
+      PAYMENT_DELAY_MS: "7000"   # over 5000 makes the web app give up
