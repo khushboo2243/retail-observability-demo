@@ -198,7 +198,7 @@ INDEX_HTML = _page(
 CHECKOUT_JS = """
 <script>
 const $ = (id) => document.getElementById(id);
-const STEPS = ['inventory', 'payment', 'order'];   // the order the server calls them in
+const STEPS = ['inventory', 'order', 'payment'];   // the order the server calls them in
 
 function setStep(name, kind, note) {
   const li = $('step-' + name);
@@ -223,6 +223,13 @@ function showResult(response, data) {
     setStep('order', 'ok', data.order.qty + ' item ordered');
     return;
   }
+  if (data && data.step === 'confirm') {   // paid, but not marked as paid
+    setHeading('Order not confirmed', 'The payment was taken and the order is still pending.', true);
+    setStep('inventory', 'ok', 'Completed');
+    setStep('order', 'bad', 'Still pending');
+    setStep('payment', 'ok', 'Charged');
+    return;
+  }
   const failedAt = STEPS.indexOf(data && data.step);
   if (failedAt < 0) {   // the server could not say which step failed
     setHeading('Checkout failed', (data && data.error) || ('HTTP ' + response.status), true);
@@ -231,8 +238,10 @@ function showResult(response, data) {
   }
   const failed = {
     inventory: ['Stock check failed', 'The order was not created.'],
-    payment: ['Payment didn\u2019t go through', 'The order was not created.'],
-    order: ['The order wasn\u2019t created', 'The payment had already been taken.']
+    payment: ['Payment didn\u2019t go through', data.cancelled
+      ? 'The order was cancelled and the item returned to stock.'
+      : 'The order could not be cancelled and is still pending.'],
+    order: ['The order wasn\u2019t created', 'No payment was taken.']
   }[data.step];
   setHeading(failed[0], failed[1], true);
   STEPS.forEach((name, i) => {
@@ -240,6 +249,7 @@ function showResult(response, data) {
     else if (i > failedAt) setStep(name, '', 'Not reached');
     else setStep(name, 'bad', data.status ? 'Failed with error ' + data.status : 'Failed');
   });
+  if (data.step === 'payment' && data.cancelled) setStep('order', '', 'Cancelled');
 }
 
 async function runCheckout() {
@@ -295,8 +305,8 @@ CHECKOUT_HTML = _page(
     "<div role='status'><h2 id='head'>Ready when you are</h2><p id='sub' hidden></p></div>"
     "<ol>"
     + _step(1, "inventory", "Check stock")
-    + _step(2, "payment", "Take payment")
-    + _step(3, "order", "Create order") +
+    + _step(2, "order", "Create order")
+    + _step(3, "payment", "Take payment") +
     "</ol>"
     "<div id='result' hidden>"
     "<div class='trace' id='trace'><strong>Trace ID</strong><code id='trace-id'></code></div>"
@@ -317,6 +327,28 @@ def _json_or_text(resp: requests.Response):
         except ValueError as e:
             return None, f"invalid json: {e}"
     return None, resp.text[:4000]
+
+def _cancel_order(order_id):
+    """Cancel a pending order and return its stock. Never raises; returns True if it worked."""
+    with tracer.start_as_current_span("web.stage.cancel") as span:
+        span.set_attribute("retail.order_id", order_id)
+        try:
+            r = requests.get(f"{API_BASE}/order/cancel", params={"order_id": order_id},
+                             timeout=5, headers={"Accept": "application/json", "Connection": "close"})
+            if r.status_code < 400:
+                return True
+            span.set_status(Status(StatusCode.ERROR, f"cancel_failed: {r.status_code}"))
+        except requests.RequestException as e:
+            span.record_exception(e)
+            span.set_status(Status(StatusCode.ERROR, f"cancel_failed: {type(e).__name__}"))
+        app.logger.error(f"order cancel failed order_id={order_id}")
+        return False
+
+def _mark_failed(response, *spans):
+    """Turn the business spans red when the API answered with an error."""
+    if response.status_code >= 400:
+        for span in spans:
+            span.set_status(Status(StatusCode.ERROR, f"http_{response.status_code}"))
 
 # ---------------------------------------------------------------------
 # Routes
@@ -356,6 +388,7 @@ def checkout_execute():
                 inv_t0 = time.time()
                 inv_r = requests.get(f"{API_BASE}/inventory/check",
                                      timeout=5, headers={"Accept": "application/json", "Connection": "close"})
+                _mark_failed(inv_r, s1, span_checkout)
                 inv_ms = int((time.time() - inv_t0) * 1000)
                 #app.logger.info(f"stage completed: check_inventory status={inv_r.status_code} latency_ms={inv_ms}")
 
@@ -368,29 +401,7 @@ def checkout_execute():
                 app.logger.warning("stage failed: check_inventory invalid_json=true")
                 return annotate_response(make_response(jsonify(ok=False, step="inventory", body=inv_text), 502))
             
-            # 2) Charge payment
-            with tracer.start_as_current_span("web.stage.payment") as s3:
-                stage = "charge_payment"
-                s3.set_attribute("retail.stage", stage)
-                server_span.set_attribute("retail.stage", stage)
-                server_span.add_event("stage", {"retail.stage": stage})
-                #app.logger.info("stage started: charge_payment")
-                pay_t0 = time.time()
-                pay_r = requests.get(f"{API_BASE}/payment/charge",
-                                     timeout=5, headers={"Accept": "application/json", "Connection": "close"})
-                pay_ms = int((time.time() - pay_t0) * 1000)
-                #app.logger.info(f"stage completed: charge_payment status={pay_r.status_code} latency_ms={pay_ms}")
-                
-            if pay_r.status_code >= 400:
-                app.logger.warning(f"stage failed: charge_payment status={pay_r.status_code}")
-                return annotate_response(make_response(jsonify(
-                    ok=False, step="payment", status=pay_r.status_code, body=pay_r.text), 502))
-            payment, payment_text = _json_or_text(pay_r)
-            if payment is None:
-                app.logger.warning("stage failed: charge_payment invalid_json=true")
-                return annotate_response(make_response(jsonify(ok=False, step="payment", body=payment_text), 502))
-
-            # 3) Create order
+            # 2) Create order (it stays PENDING until the payment succeeds)
             with tracer.start_as_current_span("web.stage.order") as s2:
                 stage = "create_order"
                 s2.set_attribute("retail.stage", stage)
@@ -400,6 +411,7 @@ def checkout_execute():
                 order_t0 = time.time()
                 order_r = requests.get(f"{API_BASE}/order/create",
                                        timeout=5, headers={"Accept": "application/json", "Connection": "close"})
+                _mark_failed(order_r, s2, span_checkout)
                 
                 order_ms = int((time.time() - order_t0) * 1000)
                 #app.logger.info(f"stage completed: create_order status={order_r.status_code} latency_ms={order_ms}")
@@ -411,6 +423,55 @@ def checkout_execute():
             if order is None:
                 app.logger.warning("stage failed: create_order invalid_json=true")
                 return annotate_response(make_response(jsonify(ok=False, step="order", body=order_text), 502))
+            
+            order_id = order.get("order_id")
+            if not order_id:
+                app.logger.warning("stage failed: create_order missing_order_id=true")
+                return annotate_response(make_response(jsonify(ok=False, step="order", body=order), 502))
+
+            # 3) Charge payment for that order. If it fails for any reason, cancel the order.
+            # Note: after a timeout we cannot know whether the charge went through; this demo cancels.
+            payment = None
+            try:
+                with tracer.start_as_current_span("web.stage.payment") as s3:
+                    stage = "charge_payment"
+                    s3.set_attribute("retail.stage", stage)
+                    s3.set_attribute("retail.order_id", order_id)
+                    server_span.set_attribute("retail.stage", stage)
+                    server_span.add_event("stage", {"retail.stage": stage})
+                    pay_r = requests.get(f"{API_BASE}/payment/charge", params={"order_id": order_id},
+                                         timeout=5, headers={"Accept": "application/json", "Connection": "close"})
+                    _mark_failed(pay_r, s3, span_checkout)
+                if pay_r.status_code < 400:
+                    payment, payment_text = _json_or_text(pay_r)
+            except requests.RequestException:
+                _cancel_order(order_id)
+                raise
+
+            if payment is None:
+                app.logger.warning(f"stage failed: charge_payment status={pay_r.status_code}")
+                cancelled = _cancel_order(order_id)
+                return annotate_response(make_response(jsonify(
+                    ok=False, step="payment", status=pay_r.status_code, body=pay_r.text,
+                    order_id=order_id, cancelled=cancelled), 502))
+
+            # 4) Mark the order as paid
+            with tracer.start_as_current_span("web.stage.confirm") as s4:
+                stage = "confirm_order"
+                s4.set_attribute("retail.stage", stage)
+                s4.set_attribute("retail.order_id", order_id)
+                server_span.set_attribute("retail.stage", stage)
+                server_span.add_event("stage", {"retail.stage": stage})
+                confirm_r = requests.get(f"{API_BASE}/order/confirm", params={"order_id": order_id},
+                                         timeout=5, headers={"Accept": "application/json", "Connection": "close"})
+                _mark_failed(confirm_r, s4, span_checkout)
+            if confirm_r.status_code >= 400:
+                # The money has been taken, so do NOT cancel. The order stays PENDING for follow-up.
+                app.logger.error(f"stage failed: confirm_order status={confirm_r.status_code} order_id={order_id}")
+                return annotate_response(make_response(jsonify(
+                    ok=False, step="confirm", status=confirm_r.status_code, body=confirm_r.text,
+                    order_id=order_id), 502))
+            order["status"] = "PAID"
             
             latency_ms = int((time.time() - t0) * 1000)
             tid, sid = current_trace_span_ids()

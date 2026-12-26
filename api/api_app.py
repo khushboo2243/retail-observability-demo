@@ -89,9 +89,9 @@ def get_conn():
     # Per-request connection; WAL for concurrent readers/writers.
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    with closing(conn.cursor()) as cur:
-        cur.execute("PRAGMA journal_mode=WAL;")
-        cur.execute("PRAGMA synchronous=NORMAL;")
+    # Setup commands: run on the connection itself, so they stay out of traces.
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA synchronous=NORMAL;")
     return conn
 
 def init_db():
@@ -127,6 +127,15 @@ def init_db():
         conn.close()
 
 init_db()
+
+def run_sql(conn, sql, params=()):
+    """
+    Run one statement so that it shows up in the trace. The SQLite instrumentation
+    only records statements run through a cursor, not conn.execute().
+    """
+    cur = conn.cursor()
+    cur.execute(sql, params)
+    return cur
 
 def jitter(ms=50): time.sleep(random.uniform(0, ms/1000.0))
 
@@ -204,7 +213,7 @@ def inventory_check():
             sql = "SELECT qty FROM inventory WHERE sku=?"
 
             #Using Sqlite3 instrumentation to get db spans
-            row = conn.execute(sql, (sku,)).fetchone()
+            row = run_sql(conn, sql, (sku,)).fetchone()
 
             qty = int(row["qty"]) if row else 0
 
@@ -238,7 +247,8 @@ def order_create():
         sku = request.args.get("sku", "demo-sku")
         qty = int(request.args.get("qty", "1"))
         now = int(time.time())
-        order_id = f"ORD-{now}"
+        # Unique, so confirm and cancel can only ever touch this one order.
+        order_id = f"ORD-{now}-{uuid.uuid4().hex[:6]}"
 
         span.set_attribute("retail.sku", sku)
         span.set_attribute("retail.quantity", qty)
@@ -249,7 +259,7 @@ def order_create():
             with conn:
                 # 1) Read current qty
                 sql_select = "SELECT qty FROM inventory WHERE sku=?"
-                row = conn.execute(sql_select, (sku,)).fetchone()
+                row = run_sql(conn, sql_select, (sku,)).fetchone()
                 current = int(row["qty"]) if row else 0
                 span.set_attribute("retail.inventory_before", current)
 
@@ -263,17 +273,17 @@ def order_create():
 
                 # 2) Update inventory
                 sql_update = "UPDATE inventory SET qty=qty-? WHERE sku=?"
-                conn.execute(sql_update, (qty, sku))
+                run_sql(conn, sql_update, (qty, sku))
 
                 # 3) Insert order row
                 sql_insert = """
                     INSERT INTO orders (order_id, sku, qty, status, created_at)
                     VALUES (?, ?, ?, ?, ?)
                 """
-                conn.execute(sql_insert, (order_id, sku, qty, "CREATED", now))
+                run_sql(conn, sql_insert, (order_id, sku, qty, "PENDING", now))
 
-            span.set_attribute("retail.outcome", "created")
-            return _json({"ok": True, "order_id": order_id, "sku": sku, "qty": qty})
+            span.set_attribute("retail.outcome", "pending")
+            return _json({"ok": True, "order_id": order_id, "sku": sku, "qty": qty, "status": "PENDING"})
 
         except Exception as e:
             span.record_exception(e)
@@ -284,6 +294,49 @@ def order_create():
 
         finally:
             conn.close()
+
+def _close_order(order_id: str, new_status: str, span):
+    """
+    Move a PENDING order to PAID or CANCELLED. Cancelling also returns the stock.
+    Only a PENDING order can change, so repeating a call never returns stock twice.
+    """
+    span.set_attribute("retail.order_id", order_id)
+    conn = get_conn()
+    try:
+        with conn:
+            changed = run_sql(conn, "UPDATE orders SET status=? WHERE order_id=? AND status='PENDING'",
+                (new_status, order_id),
+            ).rowcount
+            if changed and new_status == "CANCELLED":
+                row = run_sql(conn, "SELECT sku, qty FROM orders WHERE order_id=?", (order_id,)).fetchone()
+                run_sql(conn, "UPDATE inventory SET qty=qty+? WHERE sku=?", (row["qty"], row["sku"]))
+
+        if not changed:
+            span.set_attribute("retail.outcome", "no_pending_order")
+            span.set_status(Status(StatusCode.ERROR, "no_pending_order"))
+            return _json({"ok": False, "error": "no_pending_order", "order_id": order_id}, 409)
+
+        span.set_attribute("retail.outcome", new_status.lower())
+        return _json({"ok": True, "order_id": order_id, "status": new_status})
+
+    except Exception as e:
+        span.record_exception(e)
+        span.set_status(Status(StatusCode.ERROR, str(e)))
+        app.logger.exception(f"order status change to {new_status} failed")
+        return _json({"ok": False, "error": str(e)}, 500)
+
+    finally:
+        conn.close()
+
+@app.get("/order/confirm")
+def order_confirm():
+    with tracer.start_as_current_span("order.confirm") as span:
+        return _close_order(request.args.get("order_id", ""), "PAID", span)
+
+@app.get("/order/cancel")
+def order_cancel():
+    with tracer.start_as_current_span("order.cancel") as span:
+        return _close_order(request.args.get("order_id", ""), "CANCELLED", span)
 
 def _is_bad_pod() -> bool:
     """
@@ -307,16 +360,16 @@ def _hold_sqlite_write_lock(hold_ms: int, acquired_evt: threading.Event):
     try:
         # Use a real timeout so we reliably acquire the lock
         conn2 = sqlite3.connect(DB_PATH, timeout=3.0, check_same_thread=False)
-        with closing(conn2.cursor()) as cur:
-            cur.execute("PRAGMA journal_mode=WAL;")
-            cur.execute("PRAGMA synchronous=NORMAL;")
+        # Setup commands: run on the connection itself, so they stay out of traces.
+        conn2.execute("PRAGMA journal_mode=WAL;")
+        conn2.execute("PRAGMA synchronous=NORMAL;")
 
-            # Acquire lock
-            cur.execute("BEGIN EXCLUSIVE;")
-            acquired_evt.set()  # ✅ signal: lock is held
+        # Acquire lock
+        conn2.execute("BEGIN EXCLUSIVE;")
+        acquired_evt.set()  # ✅ signal: lock is held
 
-            time.sleep(max(0, hold_ms) / 1000.0)
-            conn2.commit()
+        time.sleep(max(0, hold_ms) / 1000.0)
+        conn2.commit()
     except Exception:
         # If we fail, do NOT block the request forever
         acquired_evt.set()
@@ -398,13 +451,13 @@ def payment_charge():
         conn = sqlite3.connect(DB_PATH, timeout=3.0, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         try:
-            with closing(conn.cursor()) as cur:
-                cur.execute("PRAGMA journal_mode=WAL;")
-                cur.execute("PRAGMA synchronous=NORMAL;")
+            # Setup commands: run on the connection itself, so they stay out of traces.
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
 
             with conn:
                 sql = "INSERT INTO payments(id,order_id,amount,created_at) VALUES (?,?,?,?)"
-                conn.execute(sql, (tx_id, order_id, amount, now))
+                run_sql(conn, sql, (tx_id, order_id, amount, now))
 
             return _json({"ok": True, "tx_id": tx_id, "order_id": order_id, "amount": amount})
 
