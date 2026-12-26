@@ -27,15 +27,7 @@ To stop, press `Ctrl+C`, then run `docker compose down`. This also clears the te
 
 ## What you are looking at
 
-```mermaid
-flowchart LR
-    You([You]) --> web[retail-web<br/>storefront]
-    web --> api[retail-api<br/>stock, orders, payments]
-    api --> db[(SQLite)]
-    web -. traces .-> col[OpenTelemetry<br/>Collector]
-    api -. traces .-> col
-    col -.-> jaeger[Jaeger]
-```
+![Animated diagram: your browser calls retail-web, which calls retail-api to check stock, create the order, take payment and confirm it. The API stores data in SQLite. Both services send traces to the OpenTelemetry Collector, which passes them to Jaeger.](docs/architecture.svg)
 
 A **trace** is the full story of one request. Each row in it is a **span**: one piece of work, with a start and an end.
 
