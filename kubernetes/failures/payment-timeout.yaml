@@ -1,0 +1,11 @@
+# The payment takes 7 seconds, but the web app stops waiting after 5.
+# Turn on:   kubectl -n retail-demo patch deployment api --patch-file kubernetes/failures/payment-timeout.yaml
+# Turn off:  kubectl apply -k .      (puts everything back as the files describe it)
+# Look for in Jaeger: web.stage.cancel runs while payment.charge is still working.
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - {name: PAYMENT_DELAY_MS, value: "7000"}

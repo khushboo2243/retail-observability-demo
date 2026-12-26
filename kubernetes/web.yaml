@@ -1,0 +1,63 @@
+# The storefront.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      containers:
+        - name: web
+          image: retail-web:local        # built by "docker compose build"
+          imagePullPolicy: IfNotPresent   # use the image on your computer
+          ports:
+            - containerPort: 8080
+          env:
+            # Kubernetes tells the container where it is running.
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            - name: NODE_NAME
+              valueFrom: {fieldRef: {fieldPath: spec.nodeName}}
+            - name: SERVICE_VERSION
+              value: "1.0.0"
+            # Labels added to every trace. $(NAME) reuses a value set above.
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.version=$(SERVICE_VERSION),k8s.namespace.name=$(POD_NAMESPACE),k8s.pod.name=$(POD_NAME),k8s.node.name=$(NODE_NAME)
+            - name: OTEL_SERVICE_NAME
+              value: retail-web
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: http://otel-collector:4318/v1/traces
+            - name: OTEL_PYTHON_FLASK_EXCLUDED_URLS
+              value: healthz               # keeps health checks out of your traces
+            - name: API_BASE
+              value: http://api:8080
+          readinessProbe:                  # send requests only when it answers
+            httpGet: {path: /healthz, port: 8080}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:                   # restart it if it stops answering
+            httpGet: {path: /healthz, port: 8080}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector: {app: web}
+  ports:
+    - port: 8080
+      targetPort: 8080

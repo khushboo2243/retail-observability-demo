@@ -1,0 +1,17 @@
+# "What changed?": you release version 2.0.0 of the api, and payments become slow.
+# The slowness is staged: it uses the same database lock as slow-database.yml.
+# With the app already running, open a second terminal and release it:
+#   docker compose -f docker-compose.yml -f failures/bad-release.yml up -d
+# Roll back to version 1.0.0:
+#   docker compose up -d
+# Look for in Jaeger: slow traces carry service.version 2.0.0 on the retail-api spans.
+
+services:
+  api:
+    environment:
+      SERVICE_VERSION: "2.0.0"
+      OTEL_RESOURCE_ATTRIBUTES: service.version=2.0.0
+      PAYMENT_REGRESSION_MODE: sqlite_lock
+      PAYMENT_REGRESSION_RATE: "1"
+      PAYMENT_REGRESSION_HOLD_MS: "1500"
+      PAYMENT_REGRESSION_ALL_PODS: "1"

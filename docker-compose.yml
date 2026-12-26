@@ -6,13 +6,15 @@ services:
   # The storefront you open in the browser. It calls the api service.
   web:
     build: ./web
+    image: retail-web:local   # Kubernetes uses the same image
     ports:
       - "127.0.0.1:8080:8080"   # http://localhost:8080, reachable only from this computer
     environment:
       API_BASE: http://api:8080   # "api" is the service name below
       OTEL_SERVICE_NAME: retail-web
+      OTEL_RESOURCE_ATTRIBUTES: service.version=1.0.0   # shows on every trace
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
-      SERVICE_VERSION: local
+      SERVICE_VERSION: "1.0.0"                           # shows in every log line
     depends_on:
       - api
       - otel-collector
@@ -21,13 +23,12 @@ services:
   # Staged failures are off here. To turn one on, see the files in failures/.
   api:
     build: ./api
+    image: retail-api:local
     environment:
       OTEL_SERVICE_NAME: retail-api
+      OTEL_RESOURCE_ATTRIBUTES: service.version=1.0.0
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
-      SERVICE_VERSION: local
-    # Its two workers can clash while creating the database on a first start.
-    # If that happens, try again. The code fix comes later.
-    restart: on-failure
+      SERVICE_VERSION: "1.0.0"                           # shows in every log line
     depends_on:
       - otel-collector
 

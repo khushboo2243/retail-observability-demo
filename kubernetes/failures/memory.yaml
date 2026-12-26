@@ -1,0 +1,13 @@
+# PARKED until metrics are added. Simulated: the app fills memory, then raises the error.
+# Turn on:   kubectl -n retail-demo patch deployment api --patch-file kubernetes/failures/memory.yaml
+# Turn off:  kubectl apply -k .      (puts everything back as the files describe it)
+# Look for in Jaeger: a red inventory.verify_status with a MemoryError.
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - {name: HERO_INCIDENT_MODE, value: "mem_pressure"}
+            - {name: HERO_INCIDENT_RATE, value: "1"}
+            - {name: HERO_INCIDENT_TARGET_RSS_MIB, value: "200"}

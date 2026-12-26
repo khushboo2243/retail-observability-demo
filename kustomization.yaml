@@ -1,0 +1,12 @@
+# The list of everything "kubectl apply -k ." creates on Kubernetes.
+namespace: retail-demo
+resources:
+  - kubernetes/namespace.yaml
+  - kubernetes/web.yaml
+  - kubernetes/api.yaml
+  - kubernetes/collector.yaml
+  - kubernetes/jaeger.yaml
+configMapGenerator:
+  - name: otel-collector-config
+    files:
+      - config.yaml=observability/otel-collector-config.yaml

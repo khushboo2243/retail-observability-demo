@@ -1,0 +1,12 @@
+# Payment IDs repeat. The second order within a minute fails.
+# Turn on:   kubectl -n retail-demo patch deployment api --patch-file kubernetes/failures/duplicate-payment.yaml
+# Turn off:  kubectl apply -k .      (puts everything back as the files describe it)
+# Look for in Jaeger: a red INSERT under payment.charge, then web.stage.cancel.
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - {name: PAYMENT_ID_MODE, value: "collide"}
+            - {name: PAYMENT_COLLISION_BUCKET_MS, value: "60000"}

@@ -2,7 +2,12 @@
 
 A small online store for learning observability. Place a test order, follow it through two services and a database, then break it on purpose and find out why it failed.
 
-It runs on your own computer with Docker. No cloud account is needed, and no real payments are taken.
+It runs on your own computer. No cloud account is needed, and no real payments are taken. There are two ways to run it:
+
+| Way | Good for | What you need |
+|---|---|---|
+| [Docker Compose](#run-it) | A quick first look | Docker |
+| [Local Kubernetes](#run-it-on-kubernetes) | Seeing how the app behaves on a platform | Rancher Desktop with Kubernetes, ideally 16 GB of memory |
 
 ## Run it
 
@@ -66,12 +71,31 @@ docker compose -f docker-compose.yml -f failures/payment-timeout.yml up --build
 | `duplicate-payment.yml` | The second order within a minute fails | Why was the payment refused, and what happened to the order? |
 | `payment-timeout.yml` | Checkout gives up after 5 seconds | Was the customer charged? |
 | `memory.yml` | Checkout stops at the stock check | Which service failed, and with what error? |
+| `bad-release.yml` | Payments become slow after a new release | What changed? |
 
 `memory.yml` is a simulation: the app fills up memory, then raises the error itself.
 
 Try to answer from the trace before you read the notes in each file. This is the payment timeout. The web app stops waiting after 5 seconds and cancels the order, but the payment carries on and is saved at 7 seconds:
 
 ![A payment timeout in Jaeger](docs/trace-payment-timeout.png)
+
+These commands are for Docker Compose. For Kubernetes, see [the section below](#break-it-on-kubernetes).
+
+### What changed?
+
+Every trace records which version of each service handled it. With the app running, place an order. Then open a second terminal and release version 2.0.0 of the API:
+
+```
+docker compose -f docker-compose.yml -f failures/bad-release.yml up -d
+```
+
+Place another order and compare the two traces in Jaeger. The slow one has `service.version` 2.0.0 in the details of its `retail-api` spans. Roll back with:
+
+```
+docker compose up -d
+```
+
+The release is staged: version 2.0.0 is the same code with the database lock switched on. Releasing or rolling back restarts the API, so the stock and orders start again.
 
 ### Go from a trace to its logs
 
@@ -85,15 +109,68 @@ docker compose logs web api | grep PASTE-THE-TRACE-ID
 
 http://localhost:8080/demo/load?n=20 places 20 orders and reports how long they took. The store starts with 100 items, so after 100 orders it runs out of stock. `docker compose down` resets it.
 
+## Run it on Kubernetes
+
+These steps are for Rancher Desktop with the **dockerd (moby)** container engine.
+
+1. If Docker Compose is running, stop it with `docker compose down`.
+2. In Rancher Desktop, open Preferences, then Kubernetes, and tick **Enable Kubernetes**.
+3. Point `kubectl` at your own computer, so nothing is sent to another cluster:
+   ```
+   kubectl config use-context rancher-desktop
+   ```
+4. Build the app and start it:
+   ```
+   docker compose build
+   kubectl apply -k .
+   ```
+5. Wait until all four pods show `Running` and `1/1`:
+   ```
+   kubectl -n retail-demo get pods
+   ```
+6. Make the store and Jaeger reachable. Run each command in its own terminal and leave it open:
+   ```
+   kubectl -n retail-demo port-forward service/web 8080:8080
+   ```
+   ```
+   kubectl -n retail-demo port-forward service/jaeger 16686:16686
+   ```
+
+Then use http://localhost:8080 and http://localhost:16686 as before. In a span's details you can now also see which pod and node handled it.
+
+To stop and remove everything, run `kubectl delete -k .`. After changing the code, run `docker compose build` and then `kubectl -n retail-demo rollout restart deployment web api`.
+
+### Break it on Kubernetes
+
+The same failures are in `kubernetes/failures/`. Turn on one at a time:
+
+```
+kubectl -n retail-demo patch deployment api --patch-file kubernetes/failures/bad-release.yaml
+```
+
+Kubernetes replaces the API pod. Watch it with `kubectl -n retail-demo get pods`. To put everything back the way the files describe it:
+
+```
+kubectl apply -k .
+```
+
+### Logs on Kubernetes
+
+```
+kubectl -n retail-demo logs deployment/api | grep PASTE-THE-TRACE-ID
+```
+
+Replacing a pod removes its old logs, so look before you turn a failure off.
+
 ## Three layers of observability
 
 This app was built to show one idea: signals are more useful when they are connected than when there are simply more of them. During an incident, each layer answers a different question.
 
 | Layer | Question | In this repository |
 |---|---|---|
-| Application traces | Where is the failure? | Works locally |
-| Kubernetes signals | Is the platform healthy? | Not in the local setup yet |
-| CI/CD context | What changed? | Not in the local setup yet |
+| Application traces | Where is the failure? | Works in both setups |
+| Kubernetes signals | Is the platform healthy? | On local Kubernetes, traces name the pod and node. Metrics are not added yet |
+| CI/CD context | What changed? | Traces carry the service version. There is no build pipeline yet |
 
 The talks and article below show all three layers on Kubernetes.
 
@@ -104,19 +181,20 @@ The talks and article below show all three layers on Kubernetes.
 | `web/web_app.py` | The pages and the checkout steps. Start with `checkout_execute`. |
 | `api/api_app.py` | Stock, orders, payments and the staged failures |
 | `web/web_telemetry.py`, `api/api_telemetry.py` | OpenTelemetry setup for each service |
-| `docker-compose.yml` | Runs everything locally |
+| `docker-compose.yml` | Runs everything with Docker Compose |
+| `kustomization.yaml`, `kubernetes/` | Runs everything on local Kubernetes |
 | `observability/` | Collector settings: receive traces, pass them to Jaeger |
-| `failures/` | One settings file for each staged failure |
-| `*_deploy_manifest.yaml`, `build_spec.yaml` | The original Kubernetes and OCI DevOps files. You don't need them to run locally. |
+| `failures/`, `kubernetes/failures/` | One settings file for each staged failure |
+| `*_deploy_manifest.yaml`, `build_spec.yaml` | The original OCI files. You don't need them to run locally. |
 
-The Kubernetes and OCI files are kept as a reference and are not ready to use as they are. They need your own values where you see `<your-...>`, plus a Collector, which is not included. The API manifest also has staged failures switched on.
+The original OCI files inside `web/` and `api/` are kept as a reference and are not ready to use as they are. They need your own values where you see `<your-...>`, plus a Collector, which is not included. The API manifest also has staged failures switched on.
 
 ## Known limits
 
 This is a teaching demo, not a base for a real store.
 
 - There is no sign-in, input checking is minimal, and `/demo/load` has no limit. Keep it on your own computer.
-- Data lives in a SQLite file inside the API container. If you run several copies of the API, each has its own stock and orders.
+- Data lives in a SQLite file inside the API container, so it is lost when the API restarts. Keep one copy of the API, because each copy would have its own stock and orders.
 - After a payment timeout, the order is cancelled even though the payment may have gone through. A real store would check with the payment provider or issue a refund.
 - Jaeger keeps traces in memory, so they are lost when it stops.
 

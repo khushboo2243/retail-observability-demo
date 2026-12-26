@@ -94,7 +94,7 @@ def get_conn():
     conn.execute("PRAGMA synchronous=NORMAL;")
     return conn
 
-def init_db():
+def _create_tables():
     conn = get_conn()
     try:
         with conn:
@@ -120,11 +120,23 @@ def init_db():
                 created_at INTEGER NOT NULL
               )""")
             # Seed one SKU if missing
-            cur = conn.execute("SELECT qty FROM inventory WHERE sku=?", ("demo-sku",))
-            if cur.fetchone() is None:
-                conn.execute("INSERT INTO inventory(sku,qty) VALUES(?,?)", ("demo-sku", 100))
+            conn.execute("INSERT OR IGNORE INTO inventory(sku,qty) VALUES(?,?)", ("demo-sku", 100))
     finally:
         conn.close()
+
+def init_db():
+    """
+    Create the tables and the demo stock. Each Gunicorn worker does this when it starts,
+    so two can reach a new database at the same moment. If it is busy, wait and try again.
+    """
+    for attempt in range(1, 11):
+        try:
+            _create_tables()
+            return
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or attempt == 10:
+                raise
+            time.sleep(0.2)
 
 init_db()
 

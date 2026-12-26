@@ -1,0 +1,14 @@
+# Something else locks the database, so the payment has to wait.
+# Turn on:   kubectl -n retail-demo patch deployment api --patch-file kubernetes/failures/slow-database.yaml
+# Turn off:  kubectl apply -k .      (puts everything back as the files describe it)
+# Look for in Jaeger: a long INSERT under payment.charge.
+spec:
+  template:
+    spec:
+      containers:
+        - name: api
+          env:
+            - {name: PAYMENT_REGRESSION_MODE, value: "sqlite_lock"}
+            - {name: PAYMENT_REGRESSION_RATE, value: "1"}
+            - {name: PAYMENT_REGRESSION_HOLD_MS, value: "1500"}
+            - {name: PAYMENT_REGRESSION_ALL_PODS, value: "1"}
