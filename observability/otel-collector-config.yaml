@@ -1,0 +1,17 @@
+# The Collector works like a post office: it receives traces and delivers them.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318   # web and api send their traces here
+
+exporters:
+  otlp_http/jaeger:
+    endpoint: http://jaeger:4318   # Jaeger stores and displays them
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [otlp_http/jaeger]

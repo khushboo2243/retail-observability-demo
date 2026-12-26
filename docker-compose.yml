@@ -1,0 +1,47 @@
+# Runs the retail demo on your own computer.
+# Start:  docker compose up --build
+# Stop:   Ctrl+C, then: docker compose down
+
+services:
+  # The storefront you open in the browser. It calls the api service.
+  web:
+    build: ./web
+    ports:
+      - "127.0.0.1:8080:8080"   # http://localhost:8080, reachable only from this computer
+    environment:
+      API_BASE: http://api:8080   # "api" is the service name below
+      OTEL_SERVICE_NAME: retail-web
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+      SERVICE_VERSION: local
+    depends_on:
+      - api
+      - otel-collector
+
+  # Stock, payments and orders, stored in a SQLite file inside the container.
+  # The staged-failure switches are not set here, so they stay off.
+  api:
+    build: ./api
+    environment:
+      OTEL_SERVICE_NAME: retail-api
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://otel-collector:4318/v1/traces
+      SERVICE_VERSION: local
+    # Its two workers can clash while creating the database on a first start.
+    # If that happens, try again. The code fix comes later.
+    restart: on-failure
+    depends_on:
+      - otel-collector
+
+  # Receives traces from both services and passes them on to Jaeger.
+  otel-collector:
+    image: otel/opentelemetry-collector:0.167.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./observability/otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
+    depends_on:
+      - jaeger
+
+  # Stores traces in memory and shows them. They are lost when it stops.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"   # http://localhost:16686
