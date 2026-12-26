@@ -89,71 +89,221 @@ API_BASE = os.getenv("API_BASE", "http://api.demo-obs.svc.cluster.local:8080")
 # ---------------------------------------------------------------------
 BASE_CSS = """
 <style>
-  :root { --bg:#0f172a; --card:#111827; --txt:#e5e7eb; --muted:#9ca3af; --brand:#22c55e }
-  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui}
-  .wrap{max-width:860px;margin:40px auto;padding:0 20px}
-  .card{background:var(--card);border:1px solid #1f2937;border-radius:16px;box-shadow:0 6px 20px rgba(0,0,0,.25);padding:24px}
-  .row{display:flex;gap:14px;flex-wrap:wrap}
-  .btn{border:0;border-radius:12px;padding:12px 16px;background:var(--brand);color:#052e16;font-weight:700;cursor:pointer}
-  .btn:disabled{opacity:.5;cursor:not-allowed}
-  .muted{color:var(--muted)}
-  .pill{display:inline-block;border-radius:999px;padding:4px 10px;background:#10b981;color:#052e16;font-weight:700}
-  pre{white-space:pre-wrap;background:#0b1020;border-radius:12px;padding:14px;overflow:auto}
+  :root { --bg:#eef3f1; --card:#ffffff; --ink:#12302a; --muted:#4c635d; --brand:#0b6b50; --line:#d5e0dc; --bad:#b3261e }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif }
+  a { color:var(--brand) }
+  a:focus-visible, button:focus-visible, summary:focus-visible { outline:3px solid #f5b83d; outline-offset:3px }
+  .wrap { max-width:1080px; margin:0 auto; padding:0 24px }
+  header { background:var(--card); border-bottom:1px solid var(--line) }
+  header .wrap { min-height:72px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px }
+  .logo { display:flex; align-items:center; gap:12px; min-height:44px; font-weight:750; font-size:19px; color:var(--ink); text-decoration:none }
+  .navlink { display:inline-flex; align-items:center; min-height:44px; font-weight:650 }
+  footer { padding-top:32px; padding-bottom:40px; color:var(--muted); font-size:15px }
+  h1, h2 { line-height:1.2 }
+  .btn { display:inline-flex; align-items:center; justify-content:center; min-height:54px; padding:0 28px; border:0; border-radius:12px; background:var(--brand); color:#fff; font:inherit; font-weight:700; font-size:18px; text-decoration:none; cursor:pointer }
+  .btn:disabled { opacity:.65; cursor:wait }
+  .art { background:#f5b83d; border-radius:24px; padding:40px 32px; display:flex; justify-content:center }
+  .art svg { width:100%; max-width:360px; height:auto; display:block }
+
+  .hero { display:flex; flex-wrap:wrap; align-items:center; gap:48px; padding-top:64px; padding-bottom:40px }
+  .hero > div { flex:1 1 320px; min-width:0 }
+  .hero h1 { margin:0; font-size:clamp(38px,5.2vw,58px); line-height:1.06; letter-spacing:-.025em; font-weight:780 }
+  .hero p { margin:22px 0; font-size:19px; color:var(--muted); max-width:46ch }
+
+  .title { margin:48px 0 28px; font-size:40px; letter-spacing:-.02em; font-weight:780 }
+  .cols { display:flex; flex-wrap:wrap; align-items:flex-start; gap:28px }
+  .card { background:var(--card); border-radius:20px; min-width:0 }
+  .item { flex:1 1 290px; padding:24px; display:flex; flex-direction:column; gap:20px }
+  .item .art { border-radius:12px; padding:22px }
+  .item .art svg { max-width:190px }
+  .price { display:flex; justify-content:space-between; gap:16px }
+  .price h2 { margin:0; font-size:21px }
+  .price strong { font-size:21px }
+  .muted { color:var(--muted) }
+  .progress { flex:1.6 1 320px; padding:28px }
+  .progress h2 { margin:0; font-size:26px }
+  .progress.failed h2 { color:var(--bad) }
+  #sub { margin:8px 0 0; color:var(--muted) }
+  ol { list-style:none; margin:14px 0 0; padding:0 }
+  li { display:flex; align-items:center; gap:16px; padding:16px 0; border-bottom:1px solid var(--line) }
+  .dot { flex:none; width:36px; height:36px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:750; font-size:16px; background:#e1eae7; color:#3d544e }
+  li strong { display:block; font-size:18px }
+  .note { color:var(--muted) }
+  li.ok .dot { background:var(--brand); color:#fff }
+  li.bad .dot { background:var(--bad); color:#fff }
+  li.bad .note { color:var(--bad) }
+  .trace { margin-top:22px; background:var(--bg); border-radius:12px; padding:16px 18px }
+  .trace strong { display:block; font-size:16px }
+  .trace code { display:block; font-size:15px; overflow-wrap:anywhere }
+  details { margin-top:12px }
+  summary { line-height:44px; cursor:pointer; font-weight:650; color:var(--brand) }
+  pre { margin:0; background:var(--ink); color:#e3efea; border-radius:12px; padding:18px; font-size:14px; white-space:pre-wrap; overflow-wrap:anywhere }
+  [hidden] { display:none !important }
 </style>
 """
 
-INDEX_HTML = (
-    "<!doctype html><html><head><meta charset='utf-8'><title>Retail Web</title>"
-    + BASE_CSS +
-    "</head><body><div class='wrap'>"
-    "<h2>Retail Web Demo</h2>"
-    "<div class='card'>"
-    "<p class='muted'>Welcome to the sample storefront. Click to run the end-to-end flow.</p>"
-    "<div class='row'>"
-    "<a class='btn' href='/checkout'>Start Checkout</a>"
-    "</div>"
-    "</div></div></body></html>"
+LOGO_SVG = (
+    '<svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">'
+    '<rect width="30" height="30" rx="8" fill="#0b6b50"/>'
+    '<path d="M7 9h16l1.5 14.5H5.5z" fill="#f5b83d"/>'
+    '<path d="M11 13c0 5.5 8 5.5 8 0" fill="none" stroke="#12302a" stroke-width="2" stroke-linecap="round"/>'
+    '</svg>'
 )
 
-CHECKOUT_HTML = (
-    "<!doctype html><html><head><meta charset='utf-8'><title>Checkout</title>"
-    + BASE_CSS +
-    "</head><body><div class='wrap'>"
-    "<h2>Checkout</h2>"
-    "<div class='card'>"
-    "<p class='muted'>This step calls <code>retail-api</code> (inventory → order → payment) with OpenTelemetry context propagation.</p>"
-    "<div class='row'>"
-    "<button id='go' class='btn'>Confirm Checkout</button>"
-    "<button id='again' class='btn' style='background:#a7f3d0;color:#064e3b' disabled>Run Again</button>"
+PARCEL_SVG = (
+    '<svg viewBox="0 0 320 240" aria-hidden="true">'
+    '<ellipse cx="160" cy="212" rx="112" ry="12" fill="#d08f1c" opacity=".45"/>'
+    '<path d="M160 60 262 100v72l-102 40z" fill="#0b6b50"/><path d="M160 60 58 100v72l102 40z" fill="#12805f"/>'
+    '<path d="M160 22 262 62v38l-102 40L58 100V62z" fill="#12805f"/>'
+    '<path d="M160 22 262 62 160 102 58 62z" fill="#3fa583"/>'
+    '<path d="M160 102 262 62v110l-102 40z" fill="#0b6b50"/><path d="M160 102 58 62v110l102 40z" fill="#12805f"/>'
+    '<path d="M96 47 198 87v30l22-9V78L118 38z" fill="#fff"/>'
+    '<path d="M76 150l34 13M76 164l22 9" stroke="#fff" stroke-width="5" stroke-linecap="round"/>'
+    '</svg>'
+)
+
+
+def _page(title, nav_link, main):
+    """Wraps a page body in the shared header and footer."""
+    return (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        "<title>" + title + "</title>" + BASE_CSS + "</head><body>"
+        "<header><div class='wrap'>"
+        "<a class='logo' href='/'>" + LOGO_SVG + "<span>Retail Demo</span></a>"
+        + nav_link +
+        "</div></header>"
+        "<main class='wrap'>" + main + "</main>"
+        "<footer class='wrap'>Demo only. No real payment is taken and nothing is shipped.</footer>"
+        "</body></html>"
+    )
+
+
+INDEX_HTML = _page(
+    "Retail Demo",
+    "<a class='navlink' href='/checkout'>Checkout</a>",
+    "<section class='hero'>"
+    "<div>"
+    "<h1>Place an order.<br>See everything it touches.</h1>"
+    "<p>A sample store for learning observability: place a test order, then follow its trace.</p>"
+    "<a class='btn' href='/checkout'>Start checkout</a>"
     "</div>"
-    "<div style='margin-top:12px'><span id='status' class='pill'>Idle</span></div>"
-    "<h3 style='margin:16px 0 8px'>Result</h3>"
-    "<pre id='out' class='muted'>Click “Confirm Checkout” to execute the flow.</pre>"
-    "</div></div>"
-    "<script>"
-    "const go=document.getElementById('go');"
-    "const again=document.getElementById('again');"
-    "const statusEl=document.getElementById('status');"
-    "const out=document.getElementById('out');"
-    "async function runCheckout(){"
-      "go.disabled=true; again.disabled=true; statusEl.textContent='Running…';"
-      "try{"
-        "const r=await fetch('/checkout/execute',{method:'POST',headers:{'Accept':'application/json'}});"
-        "const ct=(r.headers.get('content-type')||'').toLowerCase();"
-        "const text=await r.text();"
-        "let payload=text;"
-        "if(ct.indexOf('application/json')>=0){try{payload=JSON.parse(text);}catch(e){payload=text;}}"
-        "out.textContent=(typeof payload==='string')?payload:JSON.stringify(payload,null,2);"
-        "statusEl.textContent = r.ok ? 'Success' : ('HTTP ' + r.status);"
-        "statusEl.style.background = r.ok ? '#10b981' : '#ef4444';"
-        "statusEl.style.color = r.ok ? '#052e16' : '#450a0a';"
-      "}catch(e){"
-        "statusEl.textContent='Error'; out.textContent=String(e);"
-        "statusEl.style.background='#ef4444'; statusEl.style.color='#450a0a';"
-      "}finally{again.disabled=false; go.disabled=false;}"
-    "}"
-    "go.onclick=runCheckout; again.onclick=runCheckout;"
-    "</script></body></html>"
+    "<div class='art'>" + PARCEL_SVG + "</div>"
+    "</section>",
+)
+
+# Fills in the checkout page from the reply of /checkout/execute.
+# Text from the server is only ever set with textContent, never as HTML.
+CHECKOUT_JS = """
+<script>
+const $ = (id) => document.getElementById(id);
+const STEPS = ['inventory', 'payment', 'order'];   // the order the server calls them in
+
+function setStep(name, kind, note) {
+  const li = $('step-' + name);
+  li.className = kind;
+  li.querySelector('.dot').textContent =
+    kind === 'ok' ? '\u2713' : kind === 'bad' ? '!' : String(STEPS.indexOf(name) + 1);
+  li.querySelector('.note').textContent = note;
+}
+
+function setHeading(head, sub, failed) {
+  $('head').textContent = head;
+  $('sub').textContent = sub;
+  $('sub').hidden = !sub;
+  $('progress').classList.toggle('failed', !!failed);
+}
+
+function showResult(response, data) {
+  if (response.ok && data && data.ok) {
+    setHeading('Order placed', data.order.order_id + ', completed in ' + data.latency_ms + ' ms.');
+    setStep('inventory', 'ok', data.inventory.qty + ' available');
+    setStep('payment', 'ok', '$' + Number(data.payment.amount).toFixed(2) + ' charged');
+    setStep('order', 'ok', data.order.qty + ' item ordered');
+    return;
+  }
+  const failedAt = STEPS.indexOf(data && data.step);
+  if (failedAt < 0) {   // the server could not say which step failed
+    setHeading('Checkout failed', (data && data.error) || ('HTTP ' + response.status), true);
+    STEPS.forEach((name) => setStep(name, '', 'Unknown'));
+    return;
+  }
+  const failed = {
+    inventory: ['Stock check failed', 'The order was not created.'],
+    payment: ['Payment didn\u2019t go through', 'The order was not created.'],
+    order: ['The order wasn\u2019t created', 'The payment had already been taken.']
+  }[data.step];
+  setHeading(failed[0], failed[1], true);
+  STEPS.forEach((name, i) => {
+    if (i < failedAt) setStep(name, 'ok', 'Completed');
+    else if (i > failedAt) setStep(name, '', 'Not reached');
+    else setStep(name, 'bad', data.status ? 'Failed with error ' + data.status : 'Failed');
+  });
+}
+
+async function runCheckout() {
+  $('go').disabled = true;
+  $('go').textContent = 'Working\u2026';
+  setHeading('Placing your order\u2026', '');
+  STEPS.forEach((name) => setStep(name, '', 'In progress'));
+  $('result').hidden = true;
+  try {
+    const response = await fetch('/checkout/execute', { method: 'POST', headers: { 'Accept': 'application/json' } });
+    const text = await response.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch (e) { /* not JSON: shown as it is */ }
+    showResult(response, data);
+    // Failed replies have no trace_id in the body, so read the response header.
+    const traceId = response.headers.get('x-trace-id') || (data && data.trace_id) || '';
+    $('trace-id').textContent = traceId;
+    $('trace').hidden = !traceId;
+    $('raw').textContent = data ? JSON.stringify(data, null, 2) : text;
+    $('result').hidden = false;
+  } catch (e) {
+    setHeading('Checkout failed', String(e), true);
+    STEPS.forEach((name) => setStep(name, '', 'Unknown'));
+  } finally {
+    $('go').disabled = false;
+    $('go').textContent = 'Run again';
+  }
+}
+
+$('go').addEventListener('click', runCheckout);
+</script>
+"""
+
+
+def _step(number, name, label):
+    return (
+        "<li id='step-" + name + "'><span class='dot' aria-hidden='true'>" + str(number) + "</span>"
+        "<span><strong>" + label + "</strong><span class='note'>Not started</span></span></li>"
+    )
+
+
+CHECKOUT_HTML = _page(
+    "Checkout",
+    "<a class='navlink' href='/'>Back to store</a>",
+    "<h1 class='title'>Checkout</h1>"
+    "<div class='cols'>"
+    "<section class='card item'>"
+    "<div class='art'>" + PARCEL_SVG + "</div>"
+    "<div class='price'><div><h2>Demo item</h2><span class='muted'>Quantity 1</span></div><strong>$19.99</strong></div>"
+    "<button type='button' id='go' class='btn'>Confirm checkout</button>"
+    "</section>"
+    "<section class='card progress' id='progress'>"
+    "<div role='status'><h2 id='head'>Ready when you are</h2><p id='sub' hidden></p></div>"
+    "<ol>"
+    + _step(1, "inventory", "Check stock")
+    + _step(2, "payment", "Take payment")
+    + _step(3, "order", "Create order") +
+    "</ol>"
+    "<div id='result' hidden>"
+    "<div class='trace' id='trace'><strong>Trace ID</strong><code id='trace-id'></code></div>"
+    "<details><summary>Technical details</summary><pre id='raw'></pre></details>"
+    "</div>"
+    "</section>"
+    "</div>" + CHECKOUT_JS,
 )
 
 # ---------------------------------------------------------------------
