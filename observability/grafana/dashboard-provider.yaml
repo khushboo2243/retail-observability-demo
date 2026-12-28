@@ -1,0 +1,8 @@
+# Tells Grafana to load the dashboard files in this folder.
+apiVersion: 1
+providers:
+  - name: retail
+    folder: Retail demo
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

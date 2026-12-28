@@ -1,5 +1,5 @@
-# PARKED until this project has metrics, which show memory problems best.
 # Simulated: the app really fills up memory, then raises the error itself.
+# For a container that really runs out of memory, use the Kubernetes version.
 #
 # Staged failure: the stock check runs out of memory, so checkout stops there.
 # Start:  docker compose -f docker-compose.yml -f failures/memory.yml up --build

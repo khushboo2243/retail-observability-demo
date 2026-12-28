@@ -1,4 +1,4 @@
-# Receives traces and passes them to Jaeger, using the same settings file as Compose.
+# Receives traces, passes them to Jaeger, and sends metrics to Prometheus.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,12 +11,18 @@ spec:
     metadata:
       labels: {app: otel-collector}
     spec:
+      serviceAccountName: otel-collector   # its permission to read cluster metrics
       containers:
         - name: otel-collector
-          image: otel/opentelemetry-collector:0.167.0
+          image: otel/opentelemetry-collector-contrib:0.167.0
           ports:
             - containerPort: 4318
-          args: ["--config=/etc/otelcol/config.yaml"]
+          args:
+            - --config=/etc/otelcol/config.yaml       # the same file Compose uses
+            - --config=/etc/otelcol/kubernetes.yaml   # plus node, pod and cluster metrics
+          env:
+            - name: NODE_IP
+              valueFrom: {fieldRef: {fieldPath: status.hostIP}}
           volumeMounts:
             - {name: config, mountPath: /etc/otelcol}
       volumes:
@@ -31,3 +37,42 @@ spec:
   selector: {app: otel-collector}
   ports:
     - port: 4318
+---
+# What the Collector may read. It can only look, never change anything.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: otel-collector
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: retail-demo-otel-collector
+rules:
+  - apiGroups: [""]
+    resources: [events, namespaces, namespaces/status, nodes, nodes/spec, nodes/stats, pods, pods/status, replicationcontrollers, replicationcontrollers/status, resourcequotas, services]
+    verbs: [get, list, watch]
+  - apiGroups: [apps, extensions]
+    resources: [daemonsets, deployments, replicasets, statefulsets]
+    verbs: [get, list, watch]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [get, list, watch]
+  - nonResourceURLs: [/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: retail-demo-otel-collector
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: retail-demo-otel-collector
+subjects:
+  - kind: ServiceAccount
+    name: otel-collector
+    namespace: retail-demo

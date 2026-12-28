@@ -1,0 +1,43 @@
+# Extra settings used only on Kubernetes. They are added to otel-collector-config.yaml.
+
+receivers:
+  # CPU and memory of the node, the pods and the containers, from the kubelet.
+  kubelet_stats:
+    collection_interval: 10s
+    auth_type: serviceAccount
+    endpoint: https://${env:NODE_IP}:10250
+    insecure_skip_verify: true   # local clusters use a self-signed certificate
+    metric_groups: [node, pod, container]
+
+  # What Kubernetes knows: pod status, restarts, memory limits, node health.
+  k8s_cluster:
+    collection_interval: 10s
+    node_conditions_to_report: [Ready, MemoryPressure, DiskPressure, PIDPressure]
+    resource_attributes:
+      k8s.container.status.last_terminated_reason:
+        enabled: true            # for example OOMKilled: it ran out of memory
+
+  # The API server, the front door of the cluster.
+  prometheus/apiserver:
+    config:
+      scrape_configs:
+        - job_name: kubernetes-apiserver
+          scrape_interval: 30s
+          scrape_timeout: 25s   # this page is large, so give it time
+          scheme: https
+          tls_config:
+            ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          authorization:
+            credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+          static_configs:
+            - targets: [kubernetes.default.svc:443]
+          metric_relabel_configs:   # keep only what the dashboard shows
+            - source_labels: [__name__]
+              regex: apiserver_request_total|(apiserver|etcd)_request_duration_seconds_(sum|count)
+              action: keep
+
+service:
+  pipelines:
+    metrics/kubernetes:
+      receivers: [kubelet_stats, k8s_cluster, prometheus/apiserver]
+      exporters: [otlp_http/prometheus]

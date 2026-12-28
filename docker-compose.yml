@@ -32,17 +32,44 @@ services:
     depends_on:
       - otel-collector
 
-  # Receives traces from both services and passes them on to Jaeger.
+  # Receives traces from both services, passes them to Jaeger,
+  # and turns them into metrics for Prometheus.
   otel-collector:
-    image: otel/opentelemetry-collector:0.167.0
+    image: otel/opentelemetry-collector-contrib:0.167.0
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./observability/otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
     depends_on:
       - jaeger
+      - prometheus
 
   # Stores traces in memory and shows them. They are lost when it stops.
   jaeger:
     image: jaegertracing/jaeger:2.23.0
     ports:
       - "127.0.0.1:16686:16686"   # http://localhost:16686
+
+  # Stores metrics. They are lost on "docker compose down".
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--web.enable-otlp-receiver", "--query.lookback-delta=1m"]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"   # http://localhost:9090
+
+  # Draws the graphs.
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"      # no sign-in: only for your own computer
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Editor
+      GF_FEATURE_TOGGLES_ENABLE: jaegerEnableGrpcEndpoint   # works with Jaeger 2
+    volumes:
+      - ./observability/grafana/datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ./observability/grafana/dashboard-provider.yaml:/etc/grafana/provisioning/dashboards/provider.yaml:ro
+      - ./observability/grafana/dashboards/app.json:/var/lib/grafana/dashboards/app.json:ro
+    ports:
+      - "127.0.0.1:3000:3000"   # http://localhost:3000
+    depends_on:
+      - prometheus

@@ -1,13 +1,13 @@
 # Retail Observability Demo
 
-A small online store for learning observability. Place a test order, follow it through two services and a database, then break it on purpose and find out why it failed.
+A small online store for learning observability with OpenTelemetry. Place a test order, follow it through two services and a database, watch it on graphs, then break it on purpose and find out why it failed.
 
 It runs on your own computer. No cloud account is needed, and no real payments are taken. There are two ways to run it:
 
 | Way | Good for | What you need |
 |---|---|---|
-| [Docker Compose](#run-it) | A quick first look | Docker |
-| [Local Kubernetes](#run-it-on-kubernetes) | Seeing how the app behaves on a platform | Rancher Desktop with Kubernetes, ideally 16 GB of memory |
+| [Docker Compose](#run-it) | A quick first look: traces and app metrics | Docker |
+| [Local Kubernetes](#run-it-on-kubernetes) | Adds the platform: node, pod and cluster metrics | Rancher Desktop with Kubernetes, ideally 16 GB of memory |
 
 ## Run it
 
@@ -22,12 +22,13 @@ The first start takes longer because it downloads and builds everything. Then:
 1. Open http://localhost:8080, choose **Start checkout**, then **Confirm checkout**.
 2. Copy the trace ID shown on the page.
 3. Open Jaeger at http://localhost:16686 and paste the ID into the search box at the top.
+4. Open Grafana at http://localhost:3000, choose **Dashboards**, then **Retail demo**.
 
-To stop, press `Ctrl+C`, then run `docker compose down`. This also clears the test orders and traces.
+To stop, press `Ctrl+C`, then run `docker compose down`. This also clears the test orders, traces and metrics.
 
 ## What you are looking at
 
-![Animated diagram: your browser calls retail-web, which calls retail-api to check stock, create the order, take payment and confirm it. The API stores data in SQLite. Both services send traces to the OpenTelemetry Collector, which passes them to Jaeger.](docs/architecture.svg)
+![Animated diagram: your browser calls retail-web, which calls retail-api to check stock, create the order, take payment and confirm it. The API stores data in SQLite. Both services send traces to the OpenTelemetry Collector. It passes them to Jaeger, and turns them into metrics that Prometheus stores and Grafana draws.](docs/architecture.svg)
 
 A **trace** is the full story of one request. Each row in it is a **span**: one piece of work, with a start and an end.
 
@@ -49,6 +50,21 @@ There are two kinds of span here:
 - **Automatic:** OpenTelemetry libraries record web requests and database statements, such as `GET /order/create` and `INSERT`.
 - **Manual:** the code adds spans with business meaning, such as `web.stage.payment` and `order.create`.
 
+## Watch the metrics
+
+A trace tells the story of one order. A **metric** is a number over time, such as requests per second, so it shows how all the orders are doing together.
+
+The Collector makes the app's metrics from its traces, using a part called the span metrics connector. The app code has no metrics code of its own.
+
+| Grafana dashboard | Question | Where it has data |
+|---|---|---|
+| 1. Is the app working? | How many requests, how many failed, how slow, and which version? | Both ways of running |
+| 2. Is the platform healthy? | Node and pod CPU and memory, pod status, restarts, API server | Local Kubernetes only |
+
+Graphs need a few orders and about 30 seconds before they show anything. The very first failure of a kind may not show on the failure graphs, so try a few times.
+
+A local cluster has one node and no build pipeline. A managed cloud Kubernetes service can show more, such as several nodes, load balancer and storage metrics, and pipeline trends. On local Kubernetes, you also get no network traffic per pod, only for the whole node.
+
 ## Break it on purpose
 
 Every failure is off by default. To turn one on, add its file to the start command:
@@ -62,10 +78,10 @@ docker compose -f docker-compose.yml -f failures/payment-timeout.yml up --build
 | `slow-database.yml` | Checkout works but takes over a second | Which span took the time? |
 | `duplicate-payment.yml` | The second order within a minute fails | Why was the payment refused, and what happened to the order? |
 | `payment-timeout.yml` | Checkout gives up after 5 seconds | Was the customer charged? |
-| `memory.yml` | Checkout stops at the stock check | Which service failed, and with what error? |
+| `memory.yml` | Checkout stops at the stock check (on Kubernetes, a memory leak) | Why did the service fail? |
 | `bad-release.yml` | Payments become slow after a new release | What changed? |
 
-`memory.yml` is a simulation: the app fills up memory, then raises the error itself.
+With Docker Compose, `memory.yml` is a simulation: the app fills up memory, then raises the error itself. The Kubernetes version is a real leak: each order leaves the API holding more memory until it hits its limit, after about 30 orders. Place one about every 5 seconds and watch **API memory and its limit** on dashboard 2. Kubernetes then restarts the API and records `OOMKilled`.
 
 Try to answer from the trace before you read the notes in each file. This is the payment timeout. The web app stops waiting after 5 seconds and cancels the order, but the payment carries on and is saved at 7 seconds:
 
@@ -116,19 +132,22 @@ These steps are for Rancher Desktop with the **dockerd (moby)** container engine
    docker compose build
    kubectl apply -k .
    ```
-5. Wait until all four pods show `Running` and `1/1`:
+5. Wait until all six pods show `Running` and `1/1`:
    ```
    kubectl -n retail-demo get pods
    ```
-6. Make the store and Jaeger reachable. Run each command in its own terminal and leave it open:
+6. Make the store, Jaeger and Grafana reachable. Run each command in its own terminal and leave it open:
    ```
    kubectl -n retail-demo port-forward service/web 8080:8080
    ```
    ```
    kubectl -n retail-demo port-forward service/jaeger 16686:16686
    ```
+   ```
+   kubectl -n retail-demo port-forward service/grafana 3000:3000
+   ```
 
-Then use http://localhost:8080 and http://localhost:16686 as before. In a span's details you can now also see which pod and node handled it.
+Then use http://localhost:8080, http://localhost:16686 and http://localhost:3000 as before. In a span's details you can now also see which pod and node handled it.
 
 To stop and remove everything, run `kubectl delete -k .`. After changing the code, run `docker compose build` and then `kubectl -n retail-demo rollout restart deployment web api`.
 
@@ -161,8 +180,8 @@ This app was built to show one idea: signals are more useful when they are conne
 | Layer | Question | In this repository |
 |---|---|---|
 | Application traces | Where is the failure? | Works in both setups |
-| Kubernetes signals | Is the platform healthy? | On local Kubernetes, traces name the pod and node. Metrics are not added yet |
-| CI/CD context | What changed? | Traces carry the service version. There is no build pipeline yet |
+| Kubernetes signals | Is the platform healthy? | On local Kubernetes: node, pod and cluster metrics. Events and logs in Grafana are not added yet |
+| CI/CD context | What changed? | Traces and metrics carry the service version. There is no build pipeline yet |
 
 The talks and article below show all three layers on Kubernetes.
 
@@ -175,7 +194,7 @@ The talks and article below show all three layers on Kubernetes.
 | `web/web_telemetry.py`, `api/api_telemetry.py` | OpenTelemetry setup for each service |
 | `docker-compose.yml` | Runs everything with Docker Compose |
 | `kustomization.yaml`, `kubernetes/` | Runs everything on local Kubernetes |
-| `observability/` | Collector settings: receive traces, pass them to Jaeger |
+| `observability/` | Settings for the Collector, Prometheus and Grafana, and the two dashboards |
 | `failures/`, `kubernetes/failures/` | One settings file for each staged failure |
 | `*_deploy_manifest.yaml`, `build_spec.yaml` | The original OCI files. You don't need them to run locally. |
 
@@ -188,7 +207,8 @@ This is a teaching demo, not a base for a real store.
 - There is no sign-in, input checking is minimal, and `/demo/load` has no limit. Keep it on your own computer.
 - Data lives in a SQLite file inside the API container, so it is lost when the API restarts. Keep one copy of the API, because each copy would have its own stock and orders.
 - After a payment timeout, the order is cancelled even though the payment may have gone through. A real store would check with the payment provider or issue a refund.
-- Jaeger keeps traces in memory, so they are lost when it stops.
+- Traces and metrics are lost when Jaeger or Prometheus stops.
+- Grafana has no sign-in. On Kubernetes, the Collector can read information about the whole cluster. Use a local cluster only.
 
 ## Talks and article
 

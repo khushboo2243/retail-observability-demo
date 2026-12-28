@@ -16,6 +16,9 @@ spec:
         - name: api
           image: retail-api:local        # built by "docker compose build"
           imagePullPolicy: IfNotPresent   # use the image on your computer
+          # The same start command as the Dockerfile. It is written here so that
+          # "kubectl apply -k ." puts it back after the memory failure changes it.
+          command: ["gunicorn", "-w", "2", "-b", "0.0.0.0:8080", "api_app:app", "--access-logfile", "-"]
           ports:
             - containerPort: 8080
           env:

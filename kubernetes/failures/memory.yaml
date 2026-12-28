@@ -1,13 +1,18 @@
-# PARKED until metrics are added. Simulated: the app fills memory, then raises the error.
+# Staged failure: a memory leak. Every order leaves the API holding more memory,
+# until it reaches its limit and Kubernetes stops it.
 # Turn on:   kubectl -n retail-demo patch deployment api --patch-file kubernetes/failures/memory.yaml
 # Turn off:  kubectl apply -k .      (puts everything back as the files describe it)
-# Look for in Jaeger: a red inventory.verify_status with a MemoryError.
+# Then place an order about every 5 seconds, around 30 in all, and watch the panel
+# "API memory and its limit" in Grafana, "Is the platform healthy?".
+# Look in Jaeger at the order that failed.
 spec:
   template:
     spec:
       containers:
         - name: api
+          # Run the API as a single process for this demo. When it runs out of memory the
+          # whole container stops, so Kubernetes restarts it and records "OOMKilled".
+          command: ["flask", "--app", "api_app", "run", "--host=0.0.0.0", "--port=8080"]
           env:
-            - {name: HERO_INCIDENT_MODE, value: "mem_pressure"}
-            - {name: HERO_INCIDENT_RATE, value: "1"}
-            - {name: HERO_INCIDENT_TARGET_RSS_MIB, value: "200"}
+            - {name: HERO_INCIDENT_MODE, value: "mem_leak"}
+            - {name: HERO_INCIDENT_LEAK_MIB, value: "15"}   # memory kept per order

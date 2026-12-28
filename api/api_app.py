@@ -202,6 +202,13 @@ def inventory_check():
             target_rss_mib = int(os.getenv("HERO_INCIDENT_TARGET_RSS_MIB", "0") or 0)
             fail_http = int(os.getenv("HERO_INCIDENT_FAIL_HTTP", "503") or 503)
 
+            # Memory leak: every stock check keeps a bit more memory and never gives
+            # it back. Orders keep working until the container runs out.
+            if mode == "mem_leak":
+                _memory_hog.extend(b"\1" * (int(os.getenv("HERO_INCIDENT_LEAK_MIB", "40")) * 1024 * 1024))
+                span.set_attribute("demo.hero_mode", "mem_leak")
+                span.set_attribute("demo.process_rss_mib", _rss_mib())
+
             injected = False
             if mode == "mem_pressure" and random.random() < rate:
                 injected = True
