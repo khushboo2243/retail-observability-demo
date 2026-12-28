@@ -8,6 +8,7 @@ resources:
   - kubernetes/jaeger.yaml
   - kubernetes/prometheus.yaml
   - kubernetes/grafana.yaml
+  - kubernetes/loki.yaml
 configMapGenerator:
   - name: otel-collector-config
     files:
@@ -26,3 +27,4 @@ configMapGenerator:
     files:
       - observability/grafana/dashboards/app.json
       - observability/grafana/dashboards/kubernetes.json
+      - observability/grafana/dashboards/logs.json

@@ -19,7 +19,6 @@ spec:
           env:
             - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "true"}   # no sign-in: local use only
             - {name: GF_AUTH_ANONYMOUS_ORG_ROLE, value: Editor}
-            - {name: GF_FEATURE_TOGGLES_ENABLE, value: jaegerEnableGrpcEndpoint}   # works with Jaeger 2
           volumeMounts:
             - {name: datasources, mountPath: /etc/grafana/provisioning/datasources}
             - {name: provider, mountPath: /etc/grafana/provisioning/dashboards}

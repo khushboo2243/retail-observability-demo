@@ -36,8 +36,21 @@ receivers:
               regex: apiserver_request_total|(apiserver|etcd)_request_duration_seconds_(sum|count)
               action: keep
 
+  # Kubernetes events: what the platform did, such as starting or restarting a pod.
+  k8s_events:
+    namespaces: [retail-demo]
+
+processors:
+  resource/events:   # a name to find the events by in Grafana
+    attributes:
+      - {key: service.name, value: kubernetes-events, action: upsert}
+
 service:
   pipelines:
+    logs/kubernetes:
+      receivers: [k8s_events]
+      processors: [resource/events]
+      exporters: [otlp_http/loki]
     metrics/kubernetes:
       receivers: [kubelet_stats, k8s_cluster, prometheus/apiserver]
       exporters: [otlp_http/prometheus]

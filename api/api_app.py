@@ -313,6 +313,7 @@ def order_create():
                 run_sql(conn, sql_insert, (order_id, sku, qty, "PENDING", now))
 
             span.set_attribute("retail.outcome", "pending")
+            app.logger.info(f"order created order_id={order_id} sku={sku} qty={qty}")
             return _json({"ok": True, "order_id": order_id, "sku": sku, "qty": qty, "status": "PENDING"})
 
         except Exception as e:
@@ -347,6 +348,7 @@ def _close_order(order_id: str, new_status: str, span):
             return _json({"ok": False, "error": "no_pending_order", "order_id": order_id}, 409)
 
         span.set_attribute("retail.outcome", new_status.lower())
+        app.logger.info(f"order {new_status.lower()} order_id={order_id}")
         return _json({"ok": True, "order_id": order_id, "status": new_status})
 
     except Exception as e:
@@ -496,6 +498,7 @@ def payment_charge():
                 sql = "INSERT INTO payments(id,order_id,amount,created_at) VALUES (?,?,?,?)"
                 run_sql(conn, sql, (tx_id, order_id, amount, now))
 
+            app.logger.info(f"payment taken order_id={order_id} amount={amount}")
             return _json({"ok": True, "tx_id": tx_id, "order_id": order_id, "amount": amount})
 
         except Exception as e:

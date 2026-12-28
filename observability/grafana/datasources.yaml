@@ -9,8 +9,15 @@ datasources:
     isDefault: true
     jsonData:
       timeInterval: 10s
-  - name: Jaeger
-    uid: jaeger
-    type: jaeger
+  - name: Loki
+    uid: loki
+    type: loki
     access: proxy
-    url: http://jaeger:16686
+    url: http://loki:3100
+    jsonData:
+      derivedFields:             # a link from each log line to its trace
+        - name: Trace
+          matcherType: label
+          matcherRegex: trace_id
+          url: "http://localhost:16686/trace/$${__value.raw}"   # opens in Jaeger
+          urlDisplayLabel: Open the trace in Jaeger

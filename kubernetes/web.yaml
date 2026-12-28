@@ -34,6 +34,8 @@ spec:
               value: retail-web
             - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
               value: http://otel-collector:4318/v1/traces
+            - name: OTEL_EXPORTER_OTLP_LOGS_ENDPOINT
+              value: http://otel-collector:4318/v1/logs
             - name: OTEL_PYTHON_FLASK_EXCLUDED_URLS
               value: healthz               # keeps health checks out of your traces
             - name: API_BASE

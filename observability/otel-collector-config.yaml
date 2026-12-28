@@ -4,7 +4,7 @@ receivers:
   otlp:
     protocols:
       http:
-        endpoint: 0.0.0.0:4318   # web and api send their traces here
+        endpoint: 0.0.0.0:4318   # web and api send traces and logs here
 
 connectors:
   # Counts and times the spans in every trace, and turns that into metrics:
@@ -23,6 +23,8 @@ exporters:
     endpoint: http://jaeger:4318                  # Jaeger stores traces
   otlp_http/prometheus:
     endpoint: http://prometheus:9090/api/v1/otlp  # Prometheus stores metrics
+  otlp_http/loki:
+    endpoint: http://loki:3100/otlp               # Loki stores logs
 
 service:
   pipelines:
@@ -32,3 +34,6 @@ service:
     metrics:
       receivers: [span_metrics]
       exporters: [otlp_http/prometheus]
+    logs:
+      receivers: [otlp]
+      exporters: [otlp_http/loki]

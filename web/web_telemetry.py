@@ -1,6 +1,10 @@
 # web_telemetry.py — retail-web
+import os
 import logging
 from opentelemetry import trace
+from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -39,6 +43,13 @@ def bootstrap(app):
     #   OTEL_EXPORTER_OTLP_HEADERS
     exporter = OTLPSpanExporter()
     provider.add_span_processor(BatchSpanProcessor(exporter))
+
+    # ---- Logs: also send the app's log messages to the Collector ----
+    # Each one carries the trace ID of the request that wrote it.
+    if os.getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"):
+        log_provider = LoggerProvider(resource=_build_resource())
+        log_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter()))
+        logging.getLogger().addHandler(LoggingHandler(level=logging.INFO, logger_provider=log_provider))
 
     # ---- Instrumentation ----
     FlaskInstrumentor().instrument_app(app)

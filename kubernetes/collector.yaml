@@ -1,4 +1,4 @@
-# Receives traces, passes them to Jaeger, and sends metrics to Prometheus.
+# Receives traces and logs. Traces go to Jaeger, metrics to Prometheus, logs to Loki.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

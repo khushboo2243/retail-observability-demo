@@ -486,6 +486,7 @@ def checkout_execute():
             order["status"] = "PAID"
             
             latency_ms = int((time.time() - t0) * 1000)
+            app.logger.info(f"checkout completed order_id={order_id} latency_ms={latency_ms}")
             tid, sid = current_trace_span_ids()
             out = {
                 "ok": True, 

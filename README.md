@@ -1,13 +1,13 @@
 # Retail Observability Demo
 
-A small online store for learning observability with OpenTelemetry. Place a test order, follow it through two services and a database, watch it on graphs, then break it on purpose and find out why it failed.
+A small online store for learning observability with OpenTelemetry. Place a test order, follow it through two services and a database, watch it on graphs, read its logs, then break it on purpose and find out why it failed.
 
 It runs on your own computer. No cloud account is needed, and no real payments are taken. There are two ways to run it:
 
 | Way | Good for | What you need |
 |---|---|---|
-| [Docker Compose](#run-it) | A quick first look: traces and app metrics | Docker |
-| [Local Kubernetes](#run-it-on-kubernetes) | Adds the platform: node, pod and cluster metrics | Rancher Desktop with Kubernetes, ideally 16 GB of memory |
+| [Docker Compose](#run-it) | A quick first look: traces, app metrics and app logs | Docker |
+| [Local Kubernetes](#run-it-on-kubernetes) | Adds the platform: node, pod and cluster metrics, and Kubernetes events | Rancher Desktop with Kubernetes, ideally 16 GB of memory |
 
 ## Run it
 
@@ -24,11 +24,11 @@ The first start takes longer because it downloads and builds everything. Then:
 3. Open Jaeger at http://localhost:16686 and paste the ID into the search box at the top.
 4. Open Grafana at http://localhost:3000, choose **Dashboards**, then **Retail demo**.
 
-To stop, press `Ctrl+C`, then run `docker compose down`. This also clears the test orders, traces and metrics.
+To stop, press `Ctrl+C`, then run `docker compose down`. This also clears the test orders, traces, metrics and logs.
 
 ## What you are looking at
 
-![Animated diagram: your browser calls retail-web, which calls retail-api to check stock, create the order, take payment and confirm it. The API stores data in SQLite. Both services send traces to the OpenTelemetry Collector. It passes them to Jaeger, and turns them into metrics that Prometheus stores and Grafana draws.](docs/architecture.svg)
+![Animated diagram: your browser calls retail-web, which calls retail-api to check stock, create the order, take payment and confirm it. The API stores data in SQLite. Both services send traces to the OpenTelemetry Collector. It passes them to Jaeger, and turns them into metrics that Prometheus stores. Logs go through the Collector to Loki. Grafana draws the metrics and logs.](docs/architecture.svg)
 
 A **trace** is the full story of one request. Each row in it is a **span**: one piece of work, with a start and an end.
 
@@ -64,6 +64,17 @@ The Collector makes the app's metrics from its traces, using a part called the s
 Graphs need a few orders and about 30 seconds before they show anything. The very first failure of a kind may not show on the failure graphs, so try a few times.
 
 A local cluster has one node and no build pipeline. A managed cloud Kubernetes service can show more, such as several nodes, load balancer and storage metrics, and pipeline trends. On local Kubernetes, you also get no network traffic per pod, only for the whole node.
+
+## Read the logs
+
+A **log** is one message the app wrote at one moment, such as "payment taken". Open the dashboard **3. What do the logs say?** in Grafana.
+
+- **Warnings and errors** and **Everything the app logged** show messages from both services.
+- **What Kubernetes did** shows events, such as a pod being replaced or restarted. It has data on local Kubernetes only.
+
+Every log from a request carries its trace ID. Choose a log line, then **Open the trace in Jaeger**, to see the whole request it came from.
+
+The app sends its logs to the Collector with OpenTelemetry, as it does its traces. They also still appear in `docker compose logs` or `kubectl logs`.
 
 ## Break it on purpose
 
@@ -105,14 +116,6 @@ docker compose up -d
 
 The release is staged: version 2.0.0 is the same code with the database lock switched on. Releasing or rolling back restarts the API, so the stock and orders start again.
 
-### Go from a trace to its logs
-
-Error and warning logs carry the same trace ID. After a failed order, open a second terminal in the project folder and run:
-
-```
-docker compose logs web api | grep PASTE-THE-TRACE-ID
-```
-
 ### Create more traffic
 
 http://localhost:8080/demo/load?n=20 places 20 orders and reports how long they took. The store starts with 100 items, so after 100 orders it runs out of stock. `docker compose down` resets it.
@@ -132,7 +135,7 @@ These steps are for Rancher Desktop with the **dockerd (moby)** container engine
    docker compose build
    kubectl apply -k .
    ```
-5. Wait until all six pods show `Running` and `1/1`:
+5. Wait until all seven pods show `Running` and `1/1`:
    ```
    kubectl -n retail-demo get pods
    ```
@@ -165,14 +168,6 @@ Kubernetes replaces the API pod. Watch it with `kubectl -n retail-demo get pods`
 kubectl apply -k .
 ```
 
-### Logs on Kubernetes
-
-```
-kubectl -n retail-demo logs deployment/api | grep PASTE-THE-TRACE-ID
-```
-
-Replacing a pod removes its old logs, so look before you turn a failure off.
-
 ## Three layers of observability
 
 This app was built to show one idea: signals are more useful when they are connected than when there are simply more of them. During an incident, each layer answers a different question.
@@ -180,7 +175,7 @@ This app was built to show one idea: signals are more useful when they are conne
 | Layer | Question | In this repository |
 |---|---|---|
 | Application traces | Where is the failure? | Works in both setups |
-| Kubernetes signals | Is the platform healthy? | On local Kubernetes: node, pod and cluster metrics. Events and logs in Grafana are not added yet |
+| Kubernetes signals | Is the platform healthy? | On local Kubernetes: node, pod and cluster metrics, and Kubernetes events |
 | CI/CD context | What changed? | Traces and metrics carry the service version. There is no build pipeline yet |
 
 The talks and article below show all three layers on Kubernetes.
@@ -194,7 +189,7 @@ The talks and article below show all three layers on Kubernetes.
 | `web/web_telemetry.py`, `api/api_telemetry.py` | OpenTelemetry setup for each service |
 | `docker-compose.yml` | Runs everything with Docker Compose |
 | `kustomization.yaml`, `kubernetes/` | Runs everything on local Kubernetes |
-| `observability/` | Settings for the Collector, Prometheus and Grafana, and the two dashboards |
+| `observability/` | Settings for the Collector, Prometheus and Grafana, and the three dashboards |
 | `failures/`, `kubernetes/failures/` | One settings file for each staged failure |
 | `*_deploy_manifest.yaml`, `build_spec.yaml` | The original OCI files. You don't need them to run locally. |
 
@@ -207,7 +202,7 @@ This is a teaching demo, not a base for a real store.
 - There is no sign-in, input checking is minimal, and `/demo/load` has no limit. Keep it on your own computer.
 - Data lives in a SQLite file inside the API container, so it is lost when the API restarts. Keep one copy of the API, because each copy would have its own stock and orders.
 - After a payment timeout, the order is cancelled even though the payment may have gone through. A real store would check with the payment provider or issue a refund.
-- Traces and metrics are lost when Jaeger or Prometheus stops.
+- Traces, metrics and logs are lost when Jaeger, Prometheus or Loki stops.
 - Grafana has no sign-in. On Kubernetes, the Collector can read information about the whole cluster. Use a local cluster only.
 
 ## Talks and article

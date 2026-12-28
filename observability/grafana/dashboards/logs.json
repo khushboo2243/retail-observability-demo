@@ -1,0 +1,111 @@
+{
+ "uid": "retail-logs",
+ "title": "3. What do the logs say?",
+ "tags": [
+  "retail-demo"
+ ],
+ "schemaVersion": 39,
+ "refresh": "10s",
+ "time": {
+  "from": "now-15m",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "title": "Warnings and errors from the app",
+   "description": "Open a line and choose Open the trace.",
+   "type": "logs",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 24,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     },
+     "expr": "{service_name=~\"retail-web|retail-api\"} | severity_text=~\"WARN|WARNING|ERROR|CRITICAL\" | line_format \"{{.service_name}}  {{__line__}}\" | drop code_filepath, code_function, code_lineno, otelServiceName, otelSpanID, otelTraceID, otelTraceSampled, scope_name, scope_version"
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending",
+    "enableLogDetails": true
+   }
+  },
+  {
+   "id": 2,
+   "title": "Everything the app logged",
+   "description": "Both services, newest first.",
+   "type": "logs",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 9,
+    "w": 24,
+    "h": 10
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     },
+     "expr": "{service_name=~\"retail-web|retail-api\"} | line_format \"{{.service_name}}  {{__line__}}\" | drop code_filepath, code_function, code_lineno, otelServiceName, otelSpanID, otelTraceID, otelTraceSampled, scope_name, scope_version"
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending",
+    "enableLogDetails": true
+   }
+  },
+  {
+   "id": 3,
+   "title": "What Kubernetes did",
+   "description": "Events such as pods starting and restarting. Local Kubernetes only.",
+   "type": "logs",
+   "datasource": {
+    "type": "loki",
+    "uid": "loki"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 19,
+    "w": 24,
+    "h": 10
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "loki",
+      "uid": "loki"
+     },
+     "expr": "{service_name=\"kubernetes-events\"} | line_format \"{{.k8s_object_kind}} {{.k8s_object_name}}  {{.k8s_event_reason}}: {{__line__}}\" | drop code_filepath, code_function, code_lineno, otelServiceName, otelSpanID, otelTraceID, otelTraceSampled, scope_name, scope_version"
+    }
+   ],
+   "options": {
+    "showTime": true,
+    "wrapLogMessage": true,
+    "sortOrder": "Descending",
+    "enableLogDetails": true
+   }
+  }
+ ]
+}

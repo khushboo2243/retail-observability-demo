@@ -8,6 +8,9 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
+from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
 from opentelemetry.instrumentation.logging import LoggingInstrumentor
 from opentelemetry.instrumentation.flask import FlaskInstrumentor
 from opentelemetry.instrumentation.requests import RequestsInstrumentor
@@ -45,6 +48,13 @@ def bootstrap(app):
         endpoint=os.getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"),
     )
     provider.add_span_processor(BatchSpanProcessor(exporter))
+
+    # ---- Logs: also send the app's log messages to the Collector ----
+    # Each one carries the trace ID of the request that wrote it.
+    if os.getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"):
+        log_provider = LoggerProvider(resource=resource)
+        log_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter()))
+        logging.getLogger().addHandler(LoggingHandler(level=logging.INFO, logger_provider=log_provider))
 
     # ---- programmatic-instrumentation ----
     FlaskInstrumentor().instrument_app(app)
