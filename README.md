@@ -211,3 +211,7 @@ This is a teaching demo, not a base for a real store.
 - [Correlation Over Collection: A Layered Observability Framework for SREs](https://conf42.github.io/static/slides/Khushboo%20Nigam%20-%20Conf42%20Site%20Reliability%20Engineering%20%28SRE%29%202026.pdf) (slides), Conf42 SRE 2026
 - Observability for DevOps Success in Cloud-Native Systems, Grace Hopper Celebration 2025
 - [An End-to-End Cloud Native Observability Framework](https://thenewstack.io/an-end-to-end-cloud-native-observability-framework/), The New Stack, 2025
+
+## Licence
+
+Copyright 2026 Khushboo Nigam. Licensed under the [Apache License 2.0](LICENSE). You may use, change and share this project, including commercially, as long as you keep the licence and copyright notices and say which files you changed. It comes with no warranty.
