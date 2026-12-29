@@ -193,7 +193,7 @@ The talks and article below show all three layers on Kubernetes.
 | `failures/`, `kubernetes/failures/` | One settings file for each staged failure |
 | `*_deploy_manifest.yaml`, `build_spec.yaml` | The original OCI files. You don't need them to run locally. |
 
-The original OCI files inside `web/` and `api/` are kept as a reference and are not ready to use as they are. They need your own values where you see `<your-...>`, plus a Collector, which is not included. The API manifest also has staged failures switched on.
+The original OCI files inside `web/` and `api/` are kept as a reference and are not ready to use as they are. They need your own values where you see `<your-...>`, plus a Collector, which is not included. Staged failures are off in them.
 
 ## Known limits
 
