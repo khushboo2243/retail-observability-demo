@@ -9,6 +9,16 @@ It runs on your own computer. No cloud account is needed, and no real payments a
 | [Docker Compose](#run-it) | A quick first look: traces, app metrics and app logs | Docker |
 | [Local Kubernetes](#run-it-on-kubernetes) | Adds the platform: node, pod and cluster metrics, and Kubernetes events | Rancher Desktop with Kubernetes, ideally 16 GB of memory |
 
+## Get the code
+
+You don't need to fork the repository. Either clone it:
+
+```
+git clone <repository-address>
+```
+
+or choose **Code**, then **Download ZIP** on this page and unzip it. The green **Code** button also shows the repository address. Then open a terminal in the project folder. The first start needs an internet connection.
+
 ## Run it
 
 You need Docker with Docker Compose, such as Docker Desktop or Rancher Desktop. In the project folder, run:
@@ -56,6 +66,8 @@ A trace tells the story of one order. A **metric** is a number over time, such a
 
 The Collector makes the app's metrics from its traces, using a part called the span metrics connector. The app code has no metrics code of its own.
 
+![Dashboard 1 in Grafana: requests per second for both services, failed requests, and the time taken by each checkout stage](docs/grafana-app.jpg)
+
 | Grafana dashboard | Question | Where it has data |
 |---|---|---|
 | 1. Is the app working? | How many requests, how many failed, how slow, and which version? | Both ways of running |
@@ -71,6 +83,8 @@ A **log** is one message the app wrote at one moment, such as "payment taken". O
 
 - **Warnings and errors** and **Everything the app logged** show messages from both services.
 - **What Kubernetes did** shows events, such as a pod being replaced or restarted. It has data on local Kubernetes only.
+
+![Dashboard 3 in Grafana: messages from retail-web and retail-api, each with its order ID](docs/grafana-logs.jpg)
 
 Every log from a request carries its trace ID. Choose a log line, then **Open the trace in Jaeger**, to see the whole request it came from.
 
@@ -152,7 +166,7 @@ These steps are for Rancher Desktop with the **dockerd (moby)** container engine
 
 Then use http://localhost:8080, http://localhost:16686 and http://localhost:3000 as before. In a span's details you can now also see which pod and node handled it.
 
-To stop and remove everything, run `kubectl delete -k .`. After changing the code, run `docker compose build` and then `kubectl -n retail-demo rollout restart deployment web api`.
+To stop and remove everything, run `kubectl delete -k .`. After changing the code, run `docker compose build` and then `kubectl -n retail-demo rollout restart deployment web api`. A restart stops the port-forward to that service, so run it again.
 
 ### Break it on Kubernetes
 
