@@ -532,11 +532,18 @@ def demo_load():
     """
     n = int(os.getenv("DEMO_LOAD_N_DEFAULT", "40"))
     sleep_ms = int(os.getenv("DEMO_LOAD_SLEEP_MS_DEFAULT", "100"))
+    args = __import__("flask").request.args
     try:
-        n = int((__import__("flask").request.args.get("n") or n))
-        sleep_ms = int((__import__("flask").request.args.get("sleep_ms") or sleep_ms))
-    except Exception:
-        pass
+        n = int(args.get("n", n))
+        sleep_ms = int(args.get("sleep_ms", sleep_ms))
+    except ValueError:
+        n = 0
+    # Limits, so one request cannot empty the store or keep the app busy.
+    if not (1 <= n <= 50 and 0 <= sleep_ms <= 1000):
+        return annotate_response(make_response(jsonify({
+            "ok": False,
+            "error": "Use a whole number for n (1 to 50) and sleep_ms (0 to 1000).",
+        }), 400))
 
     t0 = time.time()
     ok = 0

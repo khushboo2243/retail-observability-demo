@@ -275,7 +275,12 @@ def order_create():
         jitter()
 
         sku = request.args.get("sku", "demo-sku")
-        qty = int(request.args.get("qty", "1"))
+        try:
+            qty = int(request.args.get("qty", "1"))
+        except ValueError:
+            qty = 0
+        if qty < 1:  # a negative quantity would add stock
+            return _json({"ok": False, "error": "qty must be a whole number, 1 or more"}, 400)
         now = int(time.time())
         # Unique, so confirm and cancel can only ever touch this one order.
         order_id = f"ORD-{now}-{uuid.uuid4().hex[:6]}"
@@ -301,9 +306,14 @@ def order_create():
                         409,
                     )
 
-                # 2) Update inventory
-                sql_update = "UPDATE inventory SET qty=qty-? WHERE sku=?"
-                run_sql(conn, sql_update, (qty, sku))
+                # 2) Take the stock, only if enough is still there. Another order may
+                # have taken it since the read above, so the database checks again
+                # in the same step as the update.
+                sql_update = "UPDATE inventory SET qty=qty-? WHERE sku=? AND qty>=?"
+                if run_sql(conn, sql_update, (qty, sku, qty)).rowcount == 0:
+                    span.set_attribute("retail.outcome", "insufficient_stock")
+                    span.set_status(Status(StatusCode.ERROR, "insufficient_stock"))
+                    return _json({"ok": False, "error": "insufficient_stock", "sku": sku}, 409)
 
                 # 3) Insert order row
                 sql_insert = """
@@ -446,8 +456,6 @@ def payment_charge():
          #   span.set_attribute("demo.regression.injected", True)
           #  span.set_attribute("demo.regression.hold_ms", hold_ms)
 
-        now = int(time.time())
-
         tx_id = _choose_tx_id()
         #span.set_attribute("demo.payment_id_mode", os.getenv("PAYMENT_ID_MODE", "uuid"))
 
@@ -495,6 +503,8 @@ def payment_charge():
             conn.execute("PRAGMA synchronous=NORMAL;")
 
             with conn:
+                # Read the clock here, after any delay: when the payment was recorded.
+                now = int(time.time())
                 sql = "INSERT INTO payments(id,order_id,amount,created_at) VALUES (?,?,?,?)"
                 run_sql(conn, sql, (tx_id, order_id, amount, now))
 

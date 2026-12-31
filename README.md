@@ -14,7 +14,8 @@ It runs on your own computer. No cloud account is needed, and no real payments a
 You don't need to fork the repository. Either clone it:
 
 ```
-git clone <repository-address>
+git clone https://github.com/khushboo2243/retail-observability-demo.git
+cd retail-observability-demo
 ```
 
 or choose **Code**, then **Download ZIP** on this page and unzip it. The green **Code** button also shows the repository address. Then open a terminal in the project folder. The first start needs an internet connection.
@@ -66,7 +67,9 @@ A trace tells the story of one order. A **metric** is a number over time, such a
 
 The Collector makes the app's metrics from its traces, using a part called the span metrics connector. The app code has no metrics code of its own.
 
-![Dashboard 1 in Grafana: requests per second for both services, failed requests, and the time taken by each checkout stage](docs/grafana-app.jpg)
+![Dashboard 1 in Grafana during the payment timeout: checkouts are failing, the payment stage takes about 7 seconds, and it is the only stage that fails](docs/grafana-app.jpg)
+
+This picture was taken with the [payment timeout](#break-it-on-purpose) switched on. Only the payment stage fails.
 
 | Grafana dashboard | Question | Where it has data |
 |---|---|---|
@@ -132,7 +135,7 @@ The release is staged: version 2.0.0 is the same code with the database lock swi
 
 ### Create more traffic
 
-http://localhost:8080/demo/load?n=20 places 20 orders and reports how long they took. The store starts with 100 items, so after 100 orders it runs out of stock. `docker compose down` resets it.
+http://localhost:8080/demo/load?n=20 places 20 orders and reports how long they took. It accepts up to 50 at a time. The store starts with 100 items, so after 100 orders it runs out of stock. `docker compose down` resets it.
 
 ## Run it on Kubernetes
 
@@ -213,7 +216,7 @@ The original OCI files inside `web/` and `api/` are kept as a reference and are 
 
 This is a teaching demo, not a base for a real store.
 
-- There is no sign-in, input checking is minimal, and `/demo/load` has no limit. Keep it on your own computer.
+- There is no sign-in, input checking is minimal, and anyone who can reach the app can place orders with `/demo/load`. Keep it on your own computer.
 - Data lives in a SQLite file inside the API container, so it is lost when the API restarts. Keep one copy of the API, because each copy would have its own stock and orders.
 - After a payment timeout, the order is cancelled even though the payment may have gone through. A real store would check with the payment provider or issue a refund.
 - Traces, metrics and logs are lost when Jaeger, Prometheus or Loki stops.
